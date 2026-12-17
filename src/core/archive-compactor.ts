@@ -26,8 +26,8 @@ export interface CollectedArchiveTasks {
 /**
  * Convert a full Task to a compacted ArchivedTask.
  *
- * Strips: blockedBy, blocks, children, created_at, updated_at, priority
- * Preserves: id, parent_id, name, description, completed_at, result, metadata.github, metadata.commit
+ * Strips: blockedBy, blocks, children, created_at, updated_at, started_at, completed, priority
+ * Preserves: everything else, including all metadata and fields dex does not know
  * Adds: archived_at, archived_children (rolled up from children)
  *
  * @param task The task to compact
@@ -42,24 +42,21 @@ export function compactTask(task: Task, children: Task[] = []): ArchivedTask {
     result: child.result,
   }));
 
-  // Preserve only github and commit metadata, drop other fields
-  const metadata: ArchivedTask["metadata"] =
-    task.metadata?.github || task.metadata?.commit
-      ? {
-          ...(task.metadata.github && { github: task.metadata.github }),
-          ...(task.metadata.commit && { commit: task.metadata.commit }),
-        }
-      : null;
+  const {
+    blockedBy: _blockedBy,
+    blocks: _blocks,
+    children: _children,
+    created_at: _createdAt,
+    updated_at: _updatedAt,
+    started_at: _startedAt,
+    completed: _completed,
+    priority: _priority,
+    ...kept
+  } = task;
 
   return {
-    id: task.id,
-    parent_id: task.parent_id,
-    name: task.name,
-    description: task.description,
-    result: task.result,
-    completed_at: task.completed_at,
+    ...kept,
     archived_at: new Date().toISOString(),
-    metadata,
     archived_children: archivedChildren,
   };
 }

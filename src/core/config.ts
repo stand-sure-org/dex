@@ -101,6 +101,8 @@ export interface Config {
   sync?: SyncConfig;
   /** Archive configuration */
   archive?: ArchiveConfig;
+  /** Make every new task local_only (never synced until `dex publish`); default false */
+  default_local_only?: boolean;
 }
 
 /**
@@ -151,6 +153,10 @@ function parseConfigFile(configPath: string): Partial<Config> | null {
       storage: parsed.storage,
       sync: parsed.sync,
       archive: parsed.archive,
+      default_local_only:
+        typeof parsed.default_local_only === "boolean"
+          ? parsed.default_local_only
+          : undefined,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -212,6 +218,7 @@ function mergeConfig(a: Config, b: Partial<Config> | null): Config {
     },
     sync: mergeSyncConfig(a.sync, b.sync),
     archive: mergeArchiveConfig(a.archive, b.archive),
+    default_local_only: b.default_local_only ?? a.default_local_only,
   };
 }
 

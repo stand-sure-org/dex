@@ -33,6 +33,9 @@ export const GithubMetadataSchema = storedObject({
   issueUrl: z.string().url(),
   repo: z.string().min(1), // owner/repo format
   state: z.enum(["open", "closed"]).optional(), // Last synced state for fast-path optimization
+  // Set by `dex publish`: the issue lives in `repo`, which may differ from the
+  // cwd remote, and every later sync of this task goes there.
+  published: z.boolean().optional(),
 });
 
 export type GithubMetadata = z.infer<typeof GithubMetadataSchema>;
@@ -105,6 +108,15 @@ const TaskSchemaBase = storedObject({
   // Bumped by storage each time the task's content changes. Owned by storage;
   // callers never set it. Absent on tasks written before versioning existed.
   version: z.number().int().nonnegative().optional(),
+  // Never synced, exported or otherwise sent to GitHub/Shortcut. Sticky: only
+  // `dex publish` clears it.
+  local_only: z.boolean().optional(),
+  // The only text `dex publish` and later syncs send as the issue body. When
+  // set, the description, result and subtasks are never rendered remotely.
+  public_summary: z
+    .string()
+    .max(MAX_CONTENT_LENGTH, "Public summary exceeds maximum length")
+    .optional(),
 });
 
 // Preprocess to convert old fields for backwards compatibility
@@ -181,6 +193,11 @@ export const CreateTaskInputSchema = z.object({
   updated_at: flexibleDatetime().optional(),
   started_at: flexibleDatetime().nullable().optional(),
   completed_at: flexibleDatetime().nullable().optional(),
+  local_only: z.boolean().optional(),
+  public_summary: z
+    .string()
+    .max(MAX_CONTENT_LENGTH, "Public summary exceeds maximum length")
+    .optional(),
 });
 
 export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
@@ -215,6 +232,11 @@ export const UpdateTaskInputSchema = z.object({
   delete: z.boolean().optional(),
   add_blocked_by: z.array(z.string().min(1)).optional(),
   remove_blocked_by: z.array(z.string().min(1)).optional(),
+  local_only: z.boolean().optional(),
+  public_summary: z
+    .string()
+    .max(MAX_CONTENT_LENGTH, "Public summary exceeds maximum length")
+    .optional(),
 });
 
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInputSchema>;

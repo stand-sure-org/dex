@@ -47,8 +47,14 @@ export function createMcpServer(
   storage: StorageEngine,
   syncRegistry?: SyncRegistry | null,
   syncConfig?: SyncConfig | null,
+  options: { defaultLocalOnly?: boolean } = {},
 ): McpServer {
-  const service = new TaskService({ storage, syncRegistry, syncConfig });
+  const service = new TaskService({
+    storage,
+    syncRegistry,
+    syncConfig,
+    defaultLocalOnly: options.defaultLocalOnly,
+  });
   const server = new McpServer({
     name: "dex",
     version: "1.0.0",
@@ -87,7 +93,8 @@ export async function startMcpServer(
   syncRegistry?: SyncRegistry | null,
   syncConfig?: SyncConfig | null,
   transport?: Transport,
+  options: { defaultLocalOnly?: boolean } = {},
 ): Promise<void> {
-  const server = createMcpServer(storage, syncRegistry, syncConfig);
+  const server = createMcpServer(storage, syncRegistry, syncConfig, options);
   await server.connect(transport ?? new StdioServerTransport());
 }

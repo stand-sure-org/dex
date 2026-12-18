@@ -82,6 +82,19 @@ export const UpdateTaskArgsSchema = z.object({
     .array(z.string().min(1))
     .optional()
     .describe("Array of task IDs to remove as blockers."),
+  local_only: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set true to keep this task local (never synced to GitHub/Shortcut). Cannot be set back to false here; only `dex publish` does that.",
+    ),
+  public_summary: z
+    .string()
+    .max(MAX_CONTENT_LENGTH)
+    .optional()
+    .describe(
+      "Text that is safe to share publicly; the only body ever sent to GitHub for this task. Empty string removes it.",
+    ),
 });
 
 type UpdateTaskArgs = z.infer<typeof UpdateTaskArgsSchema>;
@@ -108,7 +121,11 @@ export async function handleUpdateTask(
   };
 
   if (commit_sha) {
+    // Add to the existing metadata: update() replaces it as a whole, and
+    // dropping metadata.github would unpin a published task's repo
+    const existing = await service.get(args.id);
     updateInput.metadata = {
+      ...existing?.metadata,
       commit: {
         sha: commit_sha,
         message: commit_message,

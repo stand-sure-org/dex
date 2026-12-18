@@ -8,3 +8,4 @@ export type {
 
 export { SyncRegistry } from "./registry.js";
 export type { RegisterableSyncService, SyncResult } from "./registry.js";
+export { isLocalOnly, hasPublicSummary } from "./local-only.js";

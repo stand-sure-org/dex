@@ -16,6 +16,7 @@ ${colors.bold}COMMANDS:${colors.reset}
   mcp                              Start MCP server (stdio)
   status                           Show dashboard overview (default)
   create "name" [--description "..."]  Create task
+  create "name" --local-only            Create task that is never synced
   add                                   Alias for create command
   list, ls                         List all pending tasks (tree view)
   list --flat                      List without tree hierarchy
@@ -30,6 +31,8 @@ ${colors.bold}COMMANDS:${colors.reset}
   show <id> --json                 Output as JSON (for scripts)
   edit <id> [-n "..."]             Edit task
   edit <id> --commit <sha>         Link commit to completed task
+  edit <id> --public-summary "..." Set the text safe to publish
+  edit <id> --local-only           Stop syncing task (sticky)
   update                           Alias for edit command
   start <id>                       Mark task as in progress
   start <id> --force               Re-claim task already in progress
@@ -52,6 +55,7 @@ ${colors.bold}COMMANDS:${colors.reset}
   import --all                     Import all dex-labeled items
   import --beads <path>            Import tasks from Beads JSONL export
   export <id>...                   Export tasks to GitHub (no sync back)
+  publish <id> --repo owner/name   Publish local-only task (name + public summary)
   completion <shell>               Generate shell completion script
 
 ${colors.bold}GLOBAL OPTIONS:${colors.reset}
@@ -101,6 +105,11 @@ ${colors.bold}EXAMPLES:${colors.reset}
   dex sync --github                 # Sync only to GitHub
   dex sync --shortcut               # Sync only to Shortcut
   dex sync --dry-run                # Preview what would be synced
+
+  ${colors.dim}# Keep a task private, then make it public deliberately:${colors.reset}
+  dex create "Draft idea" --local-only
+  dex edit abc123 --public-summary "Fixes login errors for SSO users"
+  dex publish abc123 --repo acme/widgets
 
   ${colors.dim}# Import from external services:${colors.reset}
   dex import #42                              # Import GitHub issue #42

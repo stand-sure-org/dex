@@ -11,7 +11,11 @@ export {
 } from "./remote.js";
 export type { SyncProgress } from "./sync.js";
 export type { SyncResult } from "../sync/registry.js";
-export { GitHubSyncService, getGitHubIssueNumber } from "./sync.js";
+export {
+  GitHubSyncService,
+  getGitHubIssueNumber,
+  parseRepoString,
+} from "./sync.js";
 export {
   createGitHubSyncService,
   createGitHubSyncServiceOrThrow,

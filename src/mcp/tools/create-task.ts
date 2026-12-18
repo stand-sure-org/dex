@@ -44,6 +44,19 @@ export const CreateTaskArgsSchema = z.object({
     .describe(
       "Array of task IDs that must be completed before this task can be started. Creates bidirectional blocking relationships.",
     ),
+  local_only: z
+    .boolean()
+    .optional()
+    .describe(
+      "Keep this task local: never synced or exported to GitHub/Shortcut. Sticky; only `dex publish` makes it public. Defaults to the default_local_only config setting.",
+    ),
+  public_summary: z
+    .string()
+    .max(MAX_CONTENT_LENGTH)
+    .optional()
+    .describe(
+      "Text that is safe to share publicly. If set, it is the only body ever sent to GitHub (no description, result or subtasks).",
+    ),
 });
 
 export async function handleCreateTask(

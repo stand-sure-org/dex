@@ -11,6 +11,8 @@ export interface CliOptions {
   storage: StorageEngine;
   syncRegistry?: SyncRegistry | null;
   syncConfig?: SyncConfig | null;
+  /** Make new tasks local_only (config default_local_only) */
+  defaultLocalOnly?: boolean;
 }
 
 // ASCII art banner for CLI headers
@@ -24,6 +26,7 @@ export function createService(options: CliOptions): TaskService {
     storage: options.storage,
     syncRegistry: options.syncRegistry,
     syncConfig: options.syncConfig,
+    defaultLocalOnly: options.defaultLocalOnly,
   });
 }
 

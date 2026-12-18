@@ -55,7 +55,7 @@ function isTaskPushed(task: Task): boolean {
 /**
  * Log an auto-archive event to the archive log file.
  */
-function logArchiveEvent(
+export function logArchiveEvent(
   storagePath: string,
   taskIds: string[],
   taskNames: string[],
@@ -78,24 +78,30 @@ function logArchiveEvent(
 }
 
 /**
- * Perform auto-archiving on the task store.
- *
- * This function:
- * 1. Finds tasks eligible for auto-archiving (based on age and count criteria)
- * 2. Archives them to archive.jsonl
- * 3. Removes them from the active task store
- * 4. Logs the operation to archive.log
- *
- * @param store The task store (will be mutated to remove archived tasks)
- * @param storagePath Path to the storage directory
- * @param config Archive configuration
- * @returns Result with count and IDs of archived tasks
+ * What auto-archiving would do to a list of tasks, without touching any file.
  */
-export function performAutoArchive(
-  store: TaskStore,
-  storagePath: string,
+export interface AutoArchivePlan {
+  /** Tasks that stay active (references to archived tasks removed) */
+  remainingTasks: Task[];
+  /** Compacted tasks to append to the archive */
+  tasksToArchive: ArchivedTask[];
+  /** IDs of the archived root tasks */
+  archivedIds: string[];
+  /** Names of the archived root tasks */
+  archivedNames: string[];
+}
+
+/**
+ * Work out which tasks auto-archiving would archive. Pure apart from the git
+ * check for pushed commits; note that remaining task objects have references
+ * to archived tasks removed in place.
+ *
+ * @returns The plan, or null if nothing is to be archived
+ */
+export function planAutoArchive(
+  tasks: Task[],
   config?: ArchiveConfig,
-): AutoArchiveResult {
+): AutoArchivePlan | null {
   const effectiveConfig = {
     ...DEFAULT_ARCHIVE_CONFIG,
     ...config,
@@ -103,31 +109,30 @@ export function performAutoArchive(
 
   // Skip if auto-archive is disabled
   if (!effectiveConfig.auto) {
-    return { archivedCount: 0, archivedIds: [] };
+    return null;
   }
 
   const autoArchiveConfig = toAutoArchiveConfig(effectiveConfig);
 
   // Find eligible tasks (root-level only)
-  const eligibleTasks = findAutoArchivableTasks(store.tasks, autoArchiveConfig);
+  const eligibleTasks = findAutoArchivableTasks(tasks, autoArchiveConfig);
 
   // Filter to only tasks whose commits have been pushed to origin
   // This ensures we don't archive work that hasn't been published yet
   const pushedTasks = eligibleTasks.filter(isTaskPushed);
 
   if (pushedTasks.length === 0) {
-    return { archivedCount: 0, archivedIds: [] };
+    return null;
   }
 
   const archivedIds: string[] = [];
   const archivedNames: string[] = [];
   const allIdsToRemove = new Set<string>();
-  const archiveStorage = new ArchiveStorage({ path: storagePath });
   const tasksToArchive: ArchivedTask[] = [];
 
   // Process each eligible task
   for (const rootTask of pushedTasks) {
-    const collected = collectArchivableTasks(rootTask.id, store.tasks);
+    const collected = collectArchivableTasks(rootTask.id, tasks);
     if (!collected) continue;
 
     const { root, descendants } = collected;
@@ -145,19 +150,50 @@ export function performAutoArchive(
   }
 
   if (tasksToArchive.length === 0) {
-    return { archivedCount: 0, archivedIds: [] };
+    return null;
   }
 
-  // Append to archive
-  archiveStorage.appendArchive(tasksToArchive);
-
   // Remove from active tasks and clean up references
-  const remainingTasks = store.tasks.filter((t) => !allIdsToRemove.has(t.id));
+  const remainingTasks = tasks.filter((t) => !allIdsToRemove.has(t.id));
 
   // Clean up blocking references in remaining tasks
   for (const archivedId of allIdsToRemove) {
     cleanupTaskReferences({ tasks: remainingTasks }, archivedId);
   }
+
+  return { remainingTasks, tasksToArchive, archivedIds, archivedNames };
+}
+
+/**
+ * Perform auto-archiving on the task store.
+ *
+ * This function:
+ * 1. Finds tasks eligible for auto-archiving (based on age and count criteria)
+ * 2. Archives them to archive.jsonl
+ * 3. Removes them from the active task store
+ * 4. Logs the operation to archive.log
+ *
+ * JsonlStorage does not use this: it plans and archives under its write
+ * lock instead (see JsonlStorage.writeAsync).
+ *
+ * @param store The task store (will be mutated to remove archived tasks)
+ * @param storagePath Path to the storage directory
+ * @param config Archive configuration
+ * @returns Result with count and IDs of archived tasks
+ */
+export function performAutoArchive(
+  store: TaskStore,
+  storagePath: string,
+  config?: ArchiveConfig,
+): AutoArchiveResult {
+  const plan = planAutoArchive(store.tasks, config);
+  if (!plan) {
+    return { archivedCount: 0, archivedIds: [] };
+  }
+  const { remainingTasks, tasksToArchive, archivedIds, archivedNames } = plan;
+
+  // Append to archive
+  new ArchiveStorage({ path: storagePath }).appendArchive(tasksToArchive);
 
   // Update the store in place
   store.tasks = remainingTasks;

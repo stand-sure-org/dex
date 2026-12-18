@@ -34,7 +34,8 @@ ${colors.bold}ARGUMENTS:${colors.reset}
   <task-id>                  Task ID to delete (required)
 
 ${colors.bold}OPTIONS:${colors.reset}
-  -f, --force                Delete without confirmation (even if has subtasks)
+  -f, --force                Delete without confirmation (even if has subtasks);
+                             also deletes a board card (normally refused)
   -h, --help                 Show this help message
 
 ${colors.bold}EXAMPLES:${colors.reset}
@@ -72,7 +73,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
   }
 
   try {
-    await service.delete(id);
+    await service.delete(id, { force });
     if (children.length > 0) {
       console.log(
         `${colors.green}Deleted${colors.reset} task ${colors.bold}${id}${colors.reset} and ${children.length} ${pluralize(children.length, "subtask")}`,

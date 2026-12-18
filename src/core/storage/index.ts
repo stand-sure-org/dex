@@ -1,5 +1,5 @@
 // Storage engine interface and implementations
-export type { StorageEngine } from "./engine.js";
+export type { StorageEngine, WriteOptions } from "./engine.js";
 export type { FileStorageOptions } from "./file-storage.js";
 export { FileStorage, TaskStorage } from "./file-storage.js";
 export type { JsonlStorageOptions } from "./jsonl-storage.js";

@@ -17,6 +17,7 @@ import { syncCommand } from "./sync.js";
 import { importCommand } from "./import.js";
 import { exportCommand } from "./export.js";
 import { publishCommand } from "./publish.js";
+import { boardCommand } from "./board.js";
 import { doctorCommand } from "./doctor.js";
 import { statusCommand } from "./status.js";
 import { configCommand } from "./config.js";
@@ -102,6 +103,8 @@ export async function runCli(
       return await exportCommand(args.slice(1), options);
     case "publish":
       return await publishCommand(args.slice(1), options);
+    case "board":
+      return await boardCommand(args.slice(1), options);
     case "doctor":
       return await doctorCommand(args.slice(1), options);
     case "archive":

@@ -3,6 +3,8 @@ import { TaskService } from "../../core/task-service.js";
 import type { UpdateTaskInput } from "../../types.js";
 import type { McpToolResponse } from "./response.js";
 import { jsonResponse } from "./response.js";
+import { withoutBoard } from "../../core/board.js";
+import { ValidationError } from "../../errors.js";
 
 // Maximum content length (50KB) to prevent excessive file sizes
 const MAX_CONTENT_LENGTH = 50 * 1024;
@@ -72,6 +74,18 @@ export const UpdateTaskArgsSchema = z.object({
     .optional()
     .describe("URL to the commit (e.g., GitHub commit URL)"),
   delete: z.boolean().optional().describe("Set to true to delete the task"),
+  force: z
+    .boolean()
+    .optional()
+    .describe(
+      "Board cards (tasks with metadata.board) are started, completed and deleted by the board; set true to do it here anyway.",
+    ),
+  metadata: z
+    .unknown()
+    .optional()
+    .describe(
+      "Not accepted: metadata cannot be set here. A board card's metadata.board is written only by `dex board set`.",
+    ),
   add_blocked_by: z
     .array(z.string().min(1))
     .optional()
@@ -111,8 +125,16 @@ export async function handleUpdateTask(
     commit_url,
     add_blocked_by,
     remove_blocked_by,
+    metadata,
     ...rest
   } = args;
+
+  if (metadata !== undefined) {
+    throw new ValidationError(
+      "update_task does not set metadata; metadata.board can only be written by `dex board set`",
+      "Use commit_sha for commit metadata, or `dex board set` for board cards",
+    );
+  }
 
   const updateInput: UpdateTaskInput = {
     ...rest,
@@ -125,7 +147,8 @@ export async function handleUpdateTask(
     // dropping metadata.github would unpin a published task's repo
     const existing = await service.get(args.id);
     updateInput.metadata = {
-      ...existing?.metadata,
+      // metadata.board is left out: update() keeps it as stored
+      ...withoutBoard(existing?.metadata),
       commit: {
         sha: commit_sha,
         message: commit_message,

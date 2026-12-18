@@ -68,6 +68,11 @@ export const TaskMetadataSchema = storedObject({
   github: GithubMetadataSchema.optional(),
   shortcut: ShortcutMetadataSchema.optional(),
   beads: BeadsMetadataSchema.optional(),
+  // Owned by the board supervisor; dex knows nothing of its contents. Only
+  // `dex board set` writes it (always an object). A task where it is set and
+  // not null is a board card. Not validated here: a bad value in one line must
+  // not make the whole file unreadable.
+  board: z.unknown().optional(),
 }).nullable();
 
 export type TaskMetadata = z.infer<typeof TaskMetadataSchema>;
@@ -232,6 +237,8 @@ export const UpdateTaskInputSchema = z.object({
   delete: z.boolean().optional(),
   add_blocked_by: z.array(z.string().min(1)).optional(),
   remove_blocked_by: z.array(z.string().min(1)).optional(),
+  // Allow starting, completing or deleting a board card outside the board
+  force: z.boolean().optional(),
   local_only: z.boolean().optional(),
   public_summary: z
     .string()

@@ -29,4 +29,13 @@ describe("help command", () => {
     expect(out).toContain("USAGE");
     expect(out).toContain("COMMANDS");
   });
+
+  it("lists board set and its flags", async () => {
+    await runCli(["help"], { storage });
+
+    const out = output.stdout.join("\n");
+    expect(out).toContain("board set <id> --if-version <n> --patch <json>");
+    expect(out).toContain("--complete");
+    expect(out).toMatch(/--json .*create, edit/);
+  });
 });

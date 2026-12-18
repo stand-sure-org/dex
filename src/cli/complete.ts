@@ -34,7 +34,8 @@ ${colors.bold}OPTIONS:${colors.reset}
   -r, --result <text>        Completion result/notes (required)
   -c, --commit <sha>         Git commit SHA that implements this task
   --no-commit                Complete without linking a commit (issue stays open)
-  -f, --force                Bypass validation checks (e.g., incomplete subtasks)
+  -f, --force                Bypass validation checks (e.g., incomplete subtasks,
+                             or completing a board card outside the board)
   -h, --help                 Show this help message
 
 ${colors.bold}NOTES:${colors.reset}

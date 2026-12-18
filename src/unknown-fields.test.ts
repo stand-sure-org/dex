@@ -25,6 +25,8 @@ type Json = Record<string, unknown>;
 // Other tools keep their own fields on a task. dex rewrites the whole file on every
 // change, so a field it drops while reading is lost for good.
 describe("fields dex does not know", () => {
+  // Not "board": metadata.board makes a task a board card (F8), whose start,
+  // complete and archive are refused; board cards are covered in board tests
   const board = { column: "ready", claim: { by: "dev-1", lease: 3 } };
   const github = {
     issueNumber: 42,
@@ -61,7 +63,7 @@ describe("fields dex does not know", () => {
     const tasks = lines("tasks.jsonl").map((task) => ({
       ...task,
       local_only: true,
-      metadata: { github, board },
+      metadata: { github, kanban: board },
     }));
     fs.writeFileSync(
       path.join(dir, "tasks.jsonl"),
@@ -76,7 +78,7 @@ describe("fields dex does not know", () => {
 
   const expectKept = (task: Json) => {
     expect(task.local_only).toBe(true);
-    expect(task.metadata).toMatchObject({ github, board });
+    expect(task.metadata).toMatchObject({ github, kanban: board });
   };
 
   it("survive a change to another task", async () => {

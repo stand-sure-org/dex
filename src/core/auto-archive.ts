@@ -11,6 +11,7 @@ import {
 import { ArchiveStorage } from "./storage/archive-storage.js";
 import { cleanupTaskReferences } from "./task-relationships.js";
 import { isCommitOnRemote } from "./git-utils.js";
+import { isBoardCard } from "./board.js";
 
 /**
  * Default auto-archive configuration.
@@ -137,6 +138,8 @@ export function planAutoArchive(
 
     const { root, descendants } = collected;
     const allInLineage = [root, ...descendants];
+    // Board cards finish via the board, never by auto-archive
+    if (allInLineage.some(isBoardCard)) continue;
 
     // Compact all tasks in lineage with their direct children
     for (const task of allInLineage) {

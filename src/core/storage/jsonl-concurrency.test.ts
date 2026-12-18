@@ -440,6 +440,35 @@ describe("JsonlStorage with parallel processes", () => {
       children.map((t) => t.id).sort(),
     );
   }, 30_000);
+
+  it("lets exactly one of 10 processes win a board set on the same version", async () => {
+    new JsonlStorage(tempDir).write({
+      tasks: [createTask("card0001", { metadata: { board: { col: "a" } } })],
+    });
+    // version 1 now. Each child read version 1 and asks for it. Without the
+    // check under the lock, losers would get F6's ConflictError (exit 1) or
+    // succeed; with it, every loser gets VersionMismatchError (exit 3).
+    const keys = Array.from({ length: 10 }, (_, i) => `k${i}`);
+    const results = await Promise.all(
+      keys.map((key) =>
+        runChild([tempDir, "--board-set", "card0001", "1", key]),
+      ),
+    );
+
+    const winners = results.filter((r) => r.code === 0);
+    const losers = results.filter((r) => r.code !== 0);
+    expect(winners).toHaveLength(1);
+    // Every loser lost the race (exit 3), none failed some other way
+    expect(losers.map((r) => [r.code, r.stderr])).toEqual(
+      losers.map(() => [3, ""]),
+    );
+
+    const card = findTask(new JsonlStorage(tempDir).read(), "card0001")!;
+    expect(card.version).toBe(2);
+    const winnerKey = winners[0].args[4];
+    expect(card.metadata?.board).toEqual({ col: "a", [winnerKey]: true });
+    expect(fs.readdirSync(tempDir).sort()).toEqual(["tasks.jsonl"]);
+  }, 30_000);
 });
 
 describe("JsonlStorage field-level merge", () => {

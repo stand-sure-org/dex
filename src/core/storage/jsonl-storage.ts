@@ -6,9 +6,11 @@ import { TaskSchema } from "../../types.js";
 import {
   ConflictError,
   DataCorruptionError,
+  NotFoundError,
   StorageError,
+  VersionMismatchError,
 } from "../../errors.js";
-import type { StorageEngine } from "./engine.js";
+import type { StorageEngine, WriteOptions } from "./engine.js";
 import type { ArchiveConfig } from "../config.js";
 import { getStoragePath, type StorageMode } from "./paths.js";
 import {
@@ -252,19 +254,33 @@ export class JsonlStorage implements StorageEngine {
    * Storage owns `version`: each task whose content changes gets the version
    * it had in the file plus one (new tasks get 1).
    *
+   * With `options.expectVersion`, the write is a compare-and-set: the
+   * task's version in the file as re-read under the lock must equal the
+   * expected one (absent counts as 0), else VersionMismatchError is thrown
+   * and nothing is written. Checking the fresh file under the lock, not the
+   * value this process read, is what lets only one of two racing writers
+   * that both read version N succeed.
+   *
    * Afterwards `store.tasks` holds what was written.
    */
-  write(store: TaskStore): void {
-    this.writeLocked(store, false);
+  write(store: TaskStore, options?: WriteOptions): void {
+    this.writeLocked(store, false, options);
   }
 
-  private writeLocked(store: TaskStore, autoArchive: boolean): void {
+  private writeLocked(
+    store: TaskStore,
+    autoArchive: boolean,
+    options?: WriteOptions,
+  ): void {
     this.ensureDirectory();
     const baseline = this.baselines.get(store) ?? this.latestBaseline;
 
     const lockContent = this.acquireLock();
     try {
       const current = this.readTasksFromFile();
+      if (options?.expectVersion) {
+        this.checkVersion(current, options.expectVersion);
+      }
       let { tasks, bumped } = this.merge(store.tasks, baseline, current);
 
       let plan: AutoArchivePlan | null = null;
@@ -287,6 +303,21 @@ export class JsonlStorage implements StorageEngine {
       this.adoptWritten(store, tasks);
     } finally {
       this.releaseLock(lockContent);
+    }
+  }
+
+  /** The compare-and-set precondition, against the file as re-read. */
+  private checkVersion(
+    current: Task[],
+    expected: { id: string; version: number },
+  ): void {
+    const task = current.find((t) => t.id === expected.id);
+    if (!task) {
+      throw new NotFoundError("Task", expected.id);
+    }
+    const actual = task.version ?? 0;
+    if (actual !== expected.version) {
+      throw new VersionMismatchError(expected.id, expected.version, actual);
     }
   }
 
@@ -568,8 +599,8 @@ export class JsonlStorage implements StorageEngine {
    * write lock, so a conflict leaves both the tasks and the archive file
    * unchanged and two processes never archive the same task.
    */
-  async writeAsync(store: TaskStore): Promise<void> {
-    this.writeLocked(store, true);
+  async writeAsync(store: TaskStore, options?: WriteOptions): Promise<void> {
+    this.writeLocked(store, true, options);
   }
 
   /**

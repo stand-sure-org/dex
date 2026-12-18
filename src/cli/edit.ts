@@ -1,5 +1,7 @@
 import type { CliOptions } from "./utils.js";
-import { createService, formatCliError } from "./utils.js";
+import { createService, failCli, formatCliError } from "./utils.js";
+import { NotFoundError, ValidationError } from "../errors.js";
+import type { Task } from "../types.js";
 import { colors } from "./colors.js";
 import {
   getBooleanFlag,
@@ -9,6 +11,7 @@ import {
 } from "./args.js";
 import { formatTask } from "./formatting.js";
 import { getCommitInfo, verifyCommitExists } from "./git.js";
+import { withoutBoard } from "../core/board.js";
 
 export async function editCommand(
   args: string[],
@@ -26,6 +29,7 @@ export async function editCommand(
       commit: { short: "c", hasValue: true },
       "local-only": { hasValue: false },
       "public-summary": { hasValue: true },
+      json: { hasValue: false },
       help: { short: "h", hasValue: false },
     },
     "edit",
@@ -50,7 +54,12 @@ ${colors.bold}OPTIONS:${colors.reset}
   -c, --commit <sha>         Link a git commit to the task
   --local-only               Mark the task local-only (only dex publish undoes it)
   --public-summary <text>    Text safe to share; the only body sent to GitHub
+  --json                     Print the updated task (with id and version) as
+                             JSON; errors also go to stdout as a JSON object
   -h, --help                 Show this help message
+
+${colors.bold}NOTES:${colors.reset}
+  metadata.board (board cards) is written only by dex board set.
 
 ${colors.bold}EXAMPLE:${colors.reset}
   dex edit abc123 -n "Updated name"
@@ -65,8 +74,18 @@ ${colors.bold}EXAMPLE:${colors.reset}
   }
 
   const id = positional[0];
+  const json = getBooleanFlag(flags, "json");
 
   if (!id) {
+    if (json) {
+      failCli(
+        new ValidationError(
+          "Task ID is required",
+          'Usage: dex edit <task-id> [-n "new name"]',
+        ),
+        true,
+      );
+    }
     console.error(`${colors.red}Error:${colors.reset} Task ID is required`);
     console.error(`Usage: dex edit <task-id> [-n "new name"]`);
     process.exit(1);
@@ -93,6 +112,15 @@ ${colors.bold}EXAMPLE:${colors.reset}
 
   // Verify commit exists if provided
   if (commitSha && !verifyCommitExists(commitSha)) {
+    if (json) {
+      failCli(
+        new ValidationError(
+          `Commit ${commitSha} not found in local repository`,
+          `Verify the SHA exists with: git rev-parse --verify ${commitSha}`,
+        ),
+        true,
+      );
+    }
     console.error(
       `${colors.red}Error:${colors.reset} Commit ${colors.bold}${commitSha}${colors.reset} not found in local repository`,
     );
@@ -103,19 +131,29 @@ ${colors.bold}EXAMPLE:${colors.reset}
   }
 
   const service = createService(options);
+  let existingTask: Task | null;
   try {
     // Fetch existing task to merge metadata
-    const existingTask = await service.get(id);
-    if (!existingTask) {
-      console.error(`${colors.red}Error:${colors.reset} Task ${id} not found`);
-      process.exit(1);
-    }
+    existingTask = await service.get(id);
+  } catch (err) {
+    if (json) failCli(err, true);
+    console.error(formatCliError(err));
+    process.exit(1);
+  }
+  if (!existingTask) {
+    if (json) failCli(new NotFoundError("Task", id), true);
+    console.error(`${colors.red}Error:${colors.reset} Task ${id} not found`);
+    process.exit(1);
+  }
 
+  let task: Task;
+  try {
     // Build metadata update if commit provided
     let metadata = undefined;
     if (commitSha) {
       metadata = {
-        ...existingTask.metadata,
+        // metadata.board is left out: update() keeps it as stored
+        ...withoutBoard(existingTask.metadata),
         commit: {
           ...getCommitInfo(commitSha),
           timestamp: new Date().toISOString(),
@@ -123,7 +161,7 @@ ${colors.bold}EXAMPLE:${colors.reset}
       };
     }
 
-    const task = await service.update({
+    task = await service.update({
       id,
       name: getStringFlag(flags, "name"),
       description: getStringFlag(flags, "description"),
@@ -135,13 +173,19 @@ ${colors.bold}EXAMPLE:${colors.reset}
       local_only: getBooleanFlag(flags, "local-only") || undefined,
       public_summary: getStringFlag(flags, "public-summary"),
     });
-
-    console.log(
-      `${colors.green}Updated${colors.reset} task ${colors.bold}${id}${colors.reset}`,
-    );
-    console.log(formatTask(task, {}));
   } catch (err) {
+    if (json) failCli(err, true);
     console.error(formatCliError(err));
     process.exit(1);
   }
+
+  if (json) {
+    // Re-read: storage may have merged other processes' changes in
+    console.log(JSON.stringify((await service.get(id)) ?? task, null, 2));
+    return;
+  }
+  console.log(
+    `${colors.green}Updated${colors.reset} task ${colors.bold}${id}${colors.reset}`,
+  );
+  console.log(formatTask(task, {}));
 }

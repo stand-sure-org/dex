@@ -17,6 +17,7 @@ ${colors.bold}COMMANDS:${colors.reset}
   status                           Show dashboard overview (default)
   create "name" [--description "..."]  Create task
   create "name" --local-only            Create task that is never synced
+  create "name" --json                  Print the created task as JSON
   add                                   Alias for create command
   list, ls                         List all pending tasks (tree view)
   list --flat                      List without tree hierarchy
@@ -33,19 +34,27 @@ ${colors.bold}COMMANDS:${colors.reset}
   edit <id> --commit <sha>         Link commit to completed task
   edit <id> --public-summary "..." Set the text safe to publish
   edit <id> --local-only           Stop syncing task (sticky)
+  edit <id> ... --json             Print the updated task as JSON
   update                           Alias for edit command
   start <id>                       Mark task as in progress
   start <id> --force               Re-claim task already in progress
+                                     (or start a board card)
   complete <id> --result "..." [--commit <sha>|--no-commit]
                                      Mark completed with result
-  complete <id> ... --force        Bypass validation (e.g., incomplete subtasks)
+  complete <id> ... --force        Bypass validation (e.g., incomplete subtasks,
+                                     or a board card)
   done                             Alias for complete command
   delete <id>                      Remove task (prompts if has subtasks)
   delete <id> -f                   Force delete without confirmation
+                                     (also a board card)
   rm, remove                       Aliases for delete command
   archive <id>                     Archive completed task to reduce storage
   archive --older-than 60d         Archive tasks completed >60 days ago
   archive --completed              Archive ALL completed tasks
+  archive <id> --force             Archive a board card (bulk archive skips them)
+  board set <id> --if-version <n> --patch <json> [--complete] [--result "..."] [--json]
+                                   Compare-and-set metadata.board (the only
+                                     writer of it); never syncs
   plan <file>                      Create task from plan markdown file
   sync [id]                        Push tasks to GitHub/Shortcut
   sync --github                    Sync only to GitHub Issues
@@ -67,7 +76,8 @@ ${colors.bold}GLOBAL OPTIONS:${colors.reset}
 ${colors.bold}COMMAND OPTIONS:${colors.reset}
   -p, --priority <n>               Task priority (lower = higher priority)
   --parent <id>                    Parent task (creates subtask)
-  --json                           Output as JSON (list, show)
+  --json                           Output as JSON (list, show, create, edit,
+                                     board set)
 
 ${colors.bold}ENVIRONMENT:${colors.reset}
   NO_COLOR                         Disable colored output

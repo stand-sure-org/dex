@@ -687,7 +687,8 @@ export class TaskService {
       id,
       completed: true,
       result,
-      metadata,
+      // Add to what is there; update() replaces metadata as a whole
+      metadata: metadata ? { ...task?.metadata, ...metadata } : undefined,
       started_at,
     });
   }

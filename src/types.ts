@@ -9,7 +9,16 @@ function flexibleDatetime() {
   return z.string().datetime({ offset: true });
 }
 
-export const CommitMetadataSchema = z.object({
+// For everything that is stored. The whole file is rewritten on every change, so a field
+// dropped while reading (one from another tool, or from a newer version of dex) would be
+// lost for good. Unknown fields are kept but stay out of the TypeScript type.
+function storedObject<Shape extends z.ZodRawShape>(
+  shape: Shape,
+): z.ZodObject<Shape> {
+  return z.object(shape).passthrough() as unknown as z.ZodObject<Shape>;
+}
+
+export const CommitMetadataSchema = storedObject({
   sha: z.string().min(1),
   message: z.string().optional(),
   branch: z.string().optional(),
@@ -19,7 +28,7 @@ export const CommitMetadataSchema = z.object({
 
 export type CommitMetadata = z.infer<typeof CommitMetadataSchema>;
 
-export const GithubMetadataSchema = z.object({
+export const GithubMetadataSchema = storedObject({
   issueNumber: z.number().int().positive(),
   issueUrl: z.string().url(),
   repo: z.string().min(1), // owner/repo format
@@ -28,7 +37,7 @@ export const GithubMetadataSchema = z.object({
 
 export type GithubMetadata = z.infer<typeof GithubMetadataSchema>;
 
-export const ShortcutMetadataSchema = z.object({
+export const ShortcutMetadataSchema = storedObject({
   storyId: z.number().int().positive(),
   storyUrl: z.string().url(),
   workspace: z.string().min(1),
@@ -37,7 +46,7 @@ export const ShortcutMetadataSchema = z.object({
 
 export type ShortcutMetadata = z.infer<typeof ShortcutMetadataSchema>;
 
-export const BeadsMetadataSchema = z.object({
+export const BeadsMetadataSchema = storedObject({
   issueId: z.string().min(1),
   status: z.string().min(1).optional(),
   issueType: z.string().min(1).optional(),
@@ -51,19 +60,17 @@ export const BeadsMetadataSchema = z.object({
 
 export type BeadsMetadata = z.infer<typeof BeadsMetadataSchema>;
 
-export const TaskMetadataSchema = z
-  .object({
-    commit: CommitMetadataSchema.optional(),
-    github: GithubMetadataSchema.optional(),
-    shortcut: ShortcutMetadataSchema.optional(),
-    beads: BeadsMetadataSchema.optional(),
-  })
-  .nullable();
+export const TaskMetadataSchema = storedObject({
+  commit: CommitMetadataSchema.optional(),
+  github: GithubMetadataSchema.optional(),
+  shortcut: ShortcutMetadataSchema.optional(),
+  beads: BeadsMetadataSchema.optional(),
+}).nullable();
 
 export type TaskMetadata = z.infer<typeof TaskMetadataSchema>;
 
 // Schema that handles backwards compatibility with old `status` field
-const TaskSchemaBase = z.object({
+const TaskSchemaBase = storedObject({
   id: z.string().min(1, "Task ID is required"),
   parent_id: z.string().min(1).nullable().default(null),
   name: z
@@ -222,10 +229,10 @@ export const ListTasksInputSchema = z.object({
 export type ListTasksInput = z.infer<typeof ListTasksInputSchema>;
 
 // Archived task schema - compacted version of Task for long-term storage
-// Drops: blockedBy, blocks, children, created_at, updated_at, priority
-// Keeps: id, parent_id, name, description, completed_at, archived_at, result, metadata.github
+// Drops: blockedBy, blocks, children, created_at, updated_at, started_at, completed, priority
+// Keeps: everything else, including all metadata and fields dex does not know
 // Adds: archived_children for rolled-up subtasks
-export const ArchivedChildSchema = z.object({
+export const ArchivedChildSchema = storedObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().default(""),
@@ -234,7 +241,7 @@ export const ArchivedChildSchema = z.object({
 
 export type ArchivedChild = z.infer<typeof ArchivedChildSchema>;
 
-export const ArchivedTaskSchema = z.object({
+export const ArchivedTaskSchema = storedObject({
   id: z.string().min(1, "Task ID is required"),
   parent_id: z.string().min(1).nullable().default(null),
   name: z.string().min(1, "Name is required"),
@@ -242,14 +249,7 @@ export const ArchivedTaskSchema = z.object({
   result: z.string().nullable().default(null),
   completed_at: flexibleDatetime().nullable().default(null),
   archived_at: flexibleDatetime(),
-  metadata: z
-    .object({
-      github: GithubMetadataSchema.optional(),
-      shortcut: ShortcutMetadataSchema.optional(),
-      commit: CommitMetadataSchema.optional(),
-    })
-    .nullable()
-    .default(null),
+  metadata: TaskMetadataSchema.default(null),
   archived_children: z.array(ArchivedChildSchema).default([]),
 });
 

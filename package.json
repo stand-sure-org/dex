@@ -1,6 +1,6 @@
 {
   "name": "@zeeg/dex",
-  "version": "0.16.0-standsure.1",
+  "version": "0.16.0-standsure.2",
   "description": "Task tracking tool with MCP server and CLI interfaces",
   "repository": {
     "type": "git",

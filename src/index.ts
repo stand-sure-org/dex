@@ -6,6 +6,7 @@ import {
   parseGlobalOptions,
   createStorageEngine,
   createSyncRegistry,
+  loadDefaultLocalOnly,
   getMcpHelpText,
 } from "./bootstrap.js";
 
@@ -28,10 +29,22 @@ async function main() {
     configPath,
   );
 
+  const defaultLocalOnly = loadDefaultLocalOnly(
+    storage.getIdentifier(),
+    configPath,
+  );
+
   if (command === "mcp") {
-    await startMcpServer(storage, syncRegistry, syncConfig);
+    await startMcpServer(storage, syncRegistry, syncConfig, undefined, {
+      defaultLocalOnly,
+    });
   } else {
-    await runCli(filteredArgs, { storage, syncRegistry, syncConfig });
+    await runCli(filteredArgs, {
+      storage,
+      syncRegistry,
+      syncConfig,
+      defaultLocalOnly,
+    });
   }
 }
 

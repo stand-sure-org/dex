@@ -18,6 +18,10 @@ interface ConfigKeySchema {
  * All valid config keys and their schemas
  */
 const CONFIG_SCHEMA: Record<string, ConfigKeySchema> = {
+  default_local_only: {
+    type: "boolean",
+    description: "Make new tasks local-only (never synced until dex publish)",
+  },
   "storage.engine": {
     type: "string",
     enum: ["file"],

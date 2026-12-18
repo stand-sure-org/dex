@@ -20,7 +20,9 @@ export interface McpTestContext {
  * Creates a test context with an in-process MCP client/server pair.
  * Uses InMemoryTransport for isolated testing without stdio.
  */
-export async function createMcpTestContext(): Promise<McpTestContext> {
+export async function createMcpTestContext(
+  options: { defaultLocalOnly?: boolean } = {},
+): Promise<McpTestContext> {
   // Create temp storage
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dex-mcp-test-"));
   const storage = new FileStorage(tempDir);
@@ -30,7 +32,7 @@ export async function createMcpTestContext(): Promise<McpTestContext> {
     InMemoryTransport.createLinkedPair();
 
   // Create and connect server
-  const server = createMcpServer(storage);
+  const server = createMcpServer(storage, null, null, options);
   await server.connect(serverTransport);
 
   // Create and connect client

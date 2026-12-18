@@ -2,7 +2,7 @@ import { customAlphabet } from "nanoid";
 import type { StorageEngine } from "./storage/index.js";
 import { JsonlStorage, ArchiveStorage } from "./storage/index.js";
 import type { RegisterableSyncService, SyncResult } from "./sync/index.js";
-import { SyncRegistry } from "./sync/index.js";
+import { SyncRegistry, isLocalOnly } from "./sync/index.js";
 import type { SyncConfig } from "./config.js";
 import { isSyncStale, updateSyncState } from "./sync-state.js";
 import type {
@@ -12,6 +12,7 @@ import type {
   UpdateTaskInput,
   ListTasksInput,
   ArchivedTask,
+  GithubMetadata,
 } from "../types.js";
 import { NotFoundError, ValidationError } from "../errors.js";
 import {
@@ -73,6 +74,8 @@ export interface TaskServiceOptions {
   archiveStorage?: ArchiveStorage;
   syncRegistry?: SyncRegistry | null;
   syncConfig?: SyncConfig | null;
+  /** Make new tasks local_only unless created otherwise (config default_local_only) */
+  defaultLocalOnly?: boolean;
 }
 
 export interface BulkArchiveOptions {
@@ -104,6 +107,7 @@ export class TaskService {
   private archiveStorage: ArchiveStorage | null;
   private syncRegistry: SyncRegistry | null;
   private syncConfig: SyncConfig | null;
+  private defaultLocalOnly = false;
 
   constructor(options?: TaskServiceOptions | StorageEngine | string) {
     // Handle backward compatibility with old constructor signatures
@@ -122,6 +126,7 @@ export class TaskService {
       this.archiveStorage = options.archiveStorage ?? null;
       this.syncRegistry = options.syncRegistry ?? null;
       this.syncConfig = options.syncConfig ?? null;
+      this.defaultLocalOnly = options.defaultLocalOnly ?? false;
     }
   }
 
@@ -185,6 +190,10 @@ export class TaskService {
     const services = this.syncRegistry.getAll();
     const store = await this.storage.readAsync();
 
+    // Local-only tasks (and subtasks of one) are never sent anywhere
+    const current = store.tasks.find((t) => t.id === task.id) ?? task;
+    if (isLocalOnly(current, store.tasks)) return;
+
     // Sync to all integrations in parallel
     const results = await Promise.allSettled(
       services.map((service) => this.syncWithService(service, task, store)),
@@ -243,6 +252,14 @@ export class TaskService {
   // ============ CRUD Methods ============
 
   async create(input: CreateTaskInput): Promise<Task> {
+    if (this.defaultLocalOnly && input.local_only === false) {
+      throw new ValidationError(
+        "New tasks are local-only here (default_local_only is set)",
+        "Create the task, then run `dex publish <id> --repo owner/name` to make it public",
+      );
+    }
+    const localOnly = input.local_only ?? this.defaultLocalOnly;
+
     const store = await this.storage.readAsync();
     const now = new Date().toISOString();
 
@@ -317,6 +334,8 @@ export class TaskService {
       blockedBy: [],
       blocks: [],
       children: [],
+      ...(localOnly && { local_only: true }),
+      ...(input.public_summary && { public_summary: input.public_summary }),
     };
 
     store.tasks.push(task);
@@ -358,6 +377,21 @@ export class TaskService {
     const task = store.tasks[index];
     const oldParentId = task.parent_id;
     const now = new Date().toISOString();
+
+    if (input.local_only === false && task.local_only) {
+      throw new ValidationError(
+        `Task ${task.id} is local-only; only \`dex publish\` can make it public`,
+        `Set a public summary with \`dex edit ${task.id} --public-summary "..."\`, then run \`dex publish ${task.id} --repo owner/name\``,
+      );
+    }
+    if (input.local_only === true) task.local_only = true;
+    if (input.public_summary !== undefined) {
+      if (input.public_summary === "") {
+        delete task.public_summary;
+      } else {
+        task.public_summary = input.public_summary;
+      }
+    }
 
     if (input.name !== undefined) task.name = input.name;
     if (input.description !== undefined) task.description = input.description;
@@ -477,6 +511,23 @@ export class TaskService {
   }
 
   /**
+   * Record that a task was published (by `dex publish`): clear local_only and
+   * store the issue. Does not sync; the issue was just created.
+   */
+  async markPublished(id: string, github: GithubMetadata): Promise<Task> {
+    const store = await this.storage.readAsync();
+    const task = store.tasks.find((t) => t.id === id);
+    if (!task) {
+      throw new NotFoundError("Task", id);
+    }
+    task.local_only = false;
+    task.metadata = { ...task.metadata, github };
+    task.updated_at = new Date().toISOString();
+    await this.storage.writeAsync(store);
+    return task;
+  }
+
+  /**
    * Delete a task and all its descendants.
    * Closes any associated remote issues (e.g., GitHub issues) before deleting.
    * @param id The task ID to delete
@@ -525,7 +576,9 @@ export class TaskService {
       .filter((s) => s.closeRemote !== undefined);
     if (services.length === 0) return;
 
-    const tasksToClose = store.tasks.filter((t) => taskIds.has(t.id));
+    const tasksToClose = store.tasks.filter(
+      (t) => taskIds.has(t.id) && !isLocalOnly(t, store.tasks),
+    );
 
     // Close all issues in parallel - each task/service combination is independent
     const closeOperations = tasksToClose.flatMap((task) =>

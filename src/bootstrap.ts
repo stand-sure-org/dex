@@ -137,6 +137,17 @@ export async function createSyncRegistry(
   };
 }
 
+/**
+ * Whether new tasks are local_only by default (config `default_local_only`).
+ */
+export function loadDefaultLocalOnly(
+  storagePath: string,
+  cliConfigPath?: string,
+): boolean {
+  const config = loadConfig({ storagePath, configPath: cliConfigPath });
+  return config.default_local_only ?? false;
+}
+
 export function getMcpHelpText(): string {
   const useColors = !process.env.NO_COLOR && process.stdout.isTTY;
   const bold = useColors ? "\x1b[1m" : "";

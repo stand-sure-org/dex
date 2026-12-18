@@ -5,6 +5,7 @@ import { renderStoryDescription, parseTaskMetadata } from "./story-markdown.js";
 import type { IntegrationId, SyncResult } from "../sync/index.js";
 import { isCommitOnRemote } from "../git-utils.js";
 import { collectDescendants } from "../github/issue-parsing.js";
+import { isLocalOnly } from "../sync/local-only.js";
 
 /**
  * Progress callback for sync operations.
@@ -118,6 +119,7 @@ export class ShortcutSyncService {
    * If the task has no associated story, this is a no-op.
    */
   async closeRemote(task: Task): Promise<void> {
+    if (task.local_only) return;
     const storyId = this.getRemoteId(task);
     if (!storyId) return;
 
@@ -256,6 +258,11 @@ export class ShortcutSyncService {
    * Returns sync result with shortcut metadata.
    */
   async syncTask(task: Task, store: TaskStore): Promise<SyncResult | null> {
+    // Local-only tasks (and subtasks of one) never leave this machine
+    if (isLocalOnly(task, store.tasks)) {
+      return null;
+    }
+
     // If this is a subtask, sync the parent instead
     if (task.parent_id) {
       const parent = store.tasks.find((t) => t.id === task.parent_id);
@@ -278,8 +285,11 @@ export class ShortcutSyncService {
   ): Promise<SyncResult[]> {
     const { onProgress, skipUnchanged = true } = options;
     const results: SyncResult[] = [];
-    const parentTasks = store.tasks.filter((t) => !t.parent_id);
+    const parentTasks = store.tasks.filter(
+      (t) => !t.parent_id && !isLocalOnly(t, store.tasks),
+    );
     const total = parentTasks.length;
+    if (total === 0) return results;
 
     // Ensure the dex label exists
     await this.api.ensureLabel(this.label);
@@ -360,7 +370,10 @@ export class ShortcutSyncService {
     } = options;
 
     // Collect subtasks (immediate children only - they become Shortcut Sub-tasks)
-    const subtasks = store.tasks.filter((t) => t.parent_id === parent.id);
+    // Local-only subtasks (and their subtrees) are left out
+    const subtasks = store.tasks.filter(
+      (t) => t.parent_id === parent.id && !t.local_only,
+    );
 
     // Check for existing story: first metadata, then cache, then API fallback
     let storyId = getShortcutStoryId(parent);
@@ -626,7 +639,7 @@ export class ShortcutSyncService {
 
       // Recursively sync nested subtasks
       const nestedSubtasks = store.tasks.filter(
-        (t) => t.parent_id === subtask.id,
+        (t) => t.parent_id === subtask.id && !t.local_only,
       );
       if (nestedSubtasks.length > 0) {
         const nestedResults = await this.syncSubtasks(

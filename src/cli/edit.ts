@@ -24,6 +24,8 @@ export async function editCommand(
       "add-blocker": { hasValue: true },
       "remove-blocker": { hasValue: true },
       commit: { short: "c", hasValue: true },
+      "local-only": { hasValue: false },
+      "public-summary": { hasValue: true },
       help: { short: "h", hasValue: false },
     },
     "edit",
@@ -46,6 +48,8 @@ ${colors.bold}OPTIONS:${colors.reset}
   --add-blocker <ids>        Comma-separated task IDs to add as blockers
   --remove-blocker <ids>     Comma-separated task IDs to remove as blockers
   -c, --commit <sha>         Link a git commit to the task
+  --local-only               Mark the task local-only (only dex publish undoes it)
+  --public-summary <text>    Text safe to share; the only body sent to GitHub
   -h, --help                 Show this help message
 
 ${colors.bold}EXAMPLE:${colors.reset}
@@ -55,6 +59,7 @@ ${colors.bold}EXAMPLE:${colors.reset}
   dex edit abc123 --add-blocker def456
   dex edit abc123 --remove-blocker def456
   dex edit abc123 --commit a1b2c3d
+  dex edit abc123 --public-summary "Fixes login errors for SSO users"
 `);
     return;
   }
@@ -127,6 +132,8 @@ ${colors.bold}EXAMPLE:${colors.reset}
       add_blocked_by: addBlockedBy,
       remove_blocked_by: removeBlockedBy,
       metadata,
+      local_only: getBooleanFlag(flags, "local-only") || undefined,
+      public_summary: getStringFlag(flags, "public-summary"),
     });
 
     console.log(

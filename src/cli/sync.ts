@@ -12,6 +12,7 @@ import type {
 import { GitHubSyncService } from "../core/github/index.js";
 import { ShortcutSyncService } from "../core/shortcut/index.js";
 import { updateSyncState } from "../core/sync-state.js";
+import { isLocalOnly } from "../core/sync/index.js";
 
 export async function syncCommand(
   args: string[],
@@ -128,6 +129,15 @@ ${colors.bold}EXAMPLE:${colors.reset}
         process.exit(1);
       }
 
+      const allForCheck = await service.list({ all: true });
+      if (isLocalOnly(task, allForCheck)) {
+        console.error(
+          `${colors.red}Error:${colors.reset} Task ${colors.bold}${task.id}${colors.reset} is local-only and is never synced.\n` +
+            `Use ${colors.cyan}dex publish <id> --repo owner/name${colors.reset} to make it public.`,
+        );
+        process.exit(1);
+      }
+
       // Find root task if this is a subtask
       const rootTask = await findRootTask(service, task);
 
@@ -166,7 +176,9 @@ ${colors.bold}EXAMPLE:${colors.reset}
     } else {
       // Sync all root tasks
       const allTasks = await service.list({ all: true });
-      const rootTasks = allTasks.filter((t) => !t.parent_id);
+      const rootTasks = allTasks.filter(
+        (t) => !t.parent_id && !isLocalOnly(t, allTasks),
+      );
 
       if (rootTasks.length === 0) {
         console.log("No tasks to sync.");

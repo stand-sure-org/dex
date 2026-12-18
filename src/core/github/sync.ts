@@ -14,6 +14,14 @@ import {
 import { isCommitOnRemote } from "../git-utils.js";
 import { isInProgress } from "../task-relationships.js";
 import type { SyncResult } from "../sync/registry.js";
+import { hasPublicSummary, isLocalOnly } from "../sync/local-only.js";
+import { ValidationError } from "../../errors.js";
+
+/** Parse "owner/name" into a GitHubRepo, or null if malformed. */
+export function parseRepoString(value: string): GitHubRepo | null {
+  const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(value.trim());
+  return match ? { owner: match[1], repo: match[2] } : null;
+}
 
 /**
  * Progress callback for sync operations.
@@ -89,8 +97,10 @@ export class GitHubSyncService {
   private repo: string;
   private labelPrefix: string;
   private storagePath: string;
+  private options: GitHubSyncServiceOptions;
 
   constructor(options: GitHubSyncServiceOptions) {
+    this.options = options;
     this.octokit = new Octokit({ auth: options.token });
     this.owner = options.repo.owner;
     this.repo = options.repo.repo;
@@ -110,6 +120,67 @@ export class GitHubSyncService {
    */
   getRepoString(): string {
     return `${this.owner}/${this.repo}`;
+  }
+
+  /**
+   * The service to use for a task: a published task (`dex publish`) always
+   * syncs to the repo it was published to, whatever the cwd remote is.
+   */
+  private serviceFor(task: Task): GitHubSyncService {
+    const github = task.metadata?.github;
+    if (!github?.published || github.repo === this.getRepoString()) {
+      return this;
+    }
+    const repo = parseRepoString(github.repo);
+    if (!repo) return this;
+    return new GitHubSyncService({ ...this.options, repo });
+  }
+
+  /** Metadata for an issue of `parent` in this service's repo. */
+  private issueMetadata(
+    parent: Task,
+    issueNumber: number,
+    state: "open" | "closed" | undefined,
+    issueUrl?: string,
+  ): GithubMetadata {
+    return {
+      issueNumber,
+      issueUrl:
+        issueUrl ??
+        `https://github.com/${this.owner}/${this.repo}/issues/${issueNumber}`,
+      repo: this.getRepoString(),
+      state,
+      ...(parent.metadata?.github?.published && { published: true }),
+    };
+  }
+
+  /**
+   * Create the issue for `dex publish`: title is the task name, body is its
+   * public_summary, and nothing else (no description, result, subtasks,
+   * labels or metadata). Returns metadata marking the task as published to
+   * this service's repo.
+   */
+  async publishTask(task: Task): Promise<GithubMetadata> {
+    if (!hasPublicSummary(task)) {
+      throw new ValidationError(
+        `Task ${task.id} has no public summary`,
+        `Set one with \`dex edit ${task.id} --public-summary "..."\``,
+      );
+    }
+    const { data: issue } = await this.octokit.issues.create({
+      owner: this.owner,
+      repo: this.repo,
+      title: task.name,
+      body: task.public_summary,
+      labels: [],
+    });
+    return {
+      issueNumber: issue.number,
+      issueUrl: issue.html_url,
+      repo: this.getRepoString(),
+      state: "open",
+      published: true,
+    };
   }
 
   /**
@@ -144,6 +215,10 @@ export class GitHubSyncService {
    * If the task has no associated issue, this is a no-op.
    */
   async closeRemote(task: Task): Promise<void> {
+    if (task.local_only) return;
+    const target = this.serviceFor(task);
+    if (target !== this) return target.closeRemote(task);
+
     const issueNumber = this.getRemoteId(task);
     if (!issueNumber) return;
 
@@ -161,6 +236,11 @@ export class GitHubSyncService {
    * Returns sync result with github metadata.
    */
   async syncTask(task: Task, store: TaskStore): Promise<SyncResult | null> {
+    // Local-only tasks (and subtasks of one) never leave this machine
+    if (isLocalOnly(task, store.tasks)) {
+      return null;
+    }
+
     // If this is a subtask, sync the parent instead
     if (task.parent_id) {
       const parent = store.tasks.find((t) => t.id === task.parent_id);
@@ -170,7 +250,7 @@ export class GitHubSyncService {
       return null;
     }
 
-    return this.syncParentTask(task, store);
+    return this.serviceFor(task).syncParentTask(task, store);
   }
 
   /**
@@ -183,14 +263,21 @@ export class GitHubSyncService {
   ): Promise<SyncResult[]> {
     const { onProgress, skipUnchanged = true } = options;
     const results: SyncResult[] = [];
-    const parentTasks = store.tasks.filter((t) => !t.parent_id);
+    const parentTasks = store.tasks.filter(
+      (t) => !t.parent_id && !isLocalOnly(t, store.tasks),
+    );
     const total = parentTasks.length;
 
-    // Fetch all issues once at start for efficient lookups
-    const issueCache = await this.fetchAllDexIssues();
+    // Fetch all issues once at start for efficient lookups (only needed for
+    // tasks synced to this repo, not published ones pinned elsewhere)
+    const needsCache = parentTasks.some((t) => this.serviceFor(t) === this);
+    const issueCache = needsCache
+      ? await this.fetchAllDexIssues()
+      : new Map<string, CachedIssue>();
 
     for (let i = 0; i < parentTasks.length; i++) {
       const parent = parentTasks[i];
+      const target = this.serviceFor(parent);
 
       // Report checking phase
       onProgress?.({
@@ -200,12 +287,12 @@ export class GitHubSyncService {
         phase: "checking",
       });
 
-      const result = await this.syncParentTask(parent, store, {
+      const result = await target.syncParentTask(parent, store, {
         skipUnchanged,
         onProgress,
         currentIndex: i + 1,
         total,
-        issueCache,
+        issueCache: target === this ? issueCache : undefined,
       });
       if (result) {
         results.push(result);
@@ -218,20 +305,15 @@ export class GitHubSyncService {
    * Build a SyncResult for an existing issue.
    */
   private buildSyncResult(
-    taskId: string,
+    parent: Task,
     issueNumber: number,
     created: boolean,
     state: "open" | "closed",
     options?: { skipped?: boolean; issueNotClosingReason?: string },
   ): SyncResult {
     return {
-      taskId,
-      metadata: {
-        issueNumber,
-        issueUrl: `https://github.com/${this.owner}/${this.repo}/issues/${issueNumber}`,
-        repo: this.getRepoString(),
-        state,
-      },
+      taskId: parent.id,
+      metadata: this.issueMetadata(parent, issueNumber, state),
       created,
       skipped: options?.skipped,
       issueNotClosingReason: options?.issueNotClosingReason,
@@ -263,12 +345,19 @@ export class GitHubSyncService {
 
     // Collect ALL descendants, not just immediate children
     // Apply push-check: subtasks only show as completed when their commit is pushed
-    const descendants = collectDescendants(store.tasks, parent.id).map(
-      (item) => ({
-        ...item,
-        task: { ...item.task, completed: this.shouldMarkCompleted(item.task) },
-      }),
-    );
+    // Local-only subtasks (and their subtrees) are left out; a task with a
+    // public summary is rendered without any subtasks.
+    const descendants = hasPublicSummary(parent)
+      ? []
+      : collectDescendants(store.tasks, parent.id)
+          .filter((item) => !isLocalOnly(item.task, store.tasks))
+          .map((item) => ({
+            ...item,
+            task: {
+              ...item.task,
+              completed: this.shouldMarkCompleted(item.task),
+            },
+          }));
 
     // Check for existing issue: first metadata, then cache, then API fallback
     let issueNumber = getGitHubIssueNumber(parent);
@@ -307,15 +396,9 @@ export class GitHubSyncService {
           task: parent,
           phase: "skipped",
         });
-        return this.buildSyncResult(
-          parent.id,
-          issueNumber,
-          false,
-          expectedState,
-          {
-            skipped: true,
-          },
-        );
+        return this.buildSyncResult(parent, issueNumber, false, expectedState, {
+          skipped: true,
+        });
       }
 
       // Get cached data for change detection and current state
@@ -371,12 +454,7 @@ export class GitHubSyncService {
 
             return {
               taskId: parent.id,
-              metadata: {
-                issueNumber,
-                issueUrl: `https://github.com/${this.owner}/${this.repo}/issues/${issueNumber}`,
-                repo: this.getRepoString(),
-                state: currentState,
-              },
+              metadata: this.issueMetadata(parent, issueNumber, currentState),
               created: false,
               skipped: true,
               localUpdates,
@@ -429,7 +507,7 @@ export class GitHubSyncService {
             phase: "skipped",
           });
           return this.buildSyncResult(
-            parent.id,
+            parent,
             issueNumber,
             false,
             expectedState,
@@ -467,15 +545,9 @@ export class GitHubSyncService {
         currentState,
         nonDexLabels,
       );
-      return this.buildSyncResult(
-        parent.id,
-        issueNumber,
-        false,
-        expectedState,
-        {
-          issueNotClosingReason,
-        },
-      );
+      return this.buildSyncResult(parent, issueNumber, false, expectedState, {
+        issueNotClosingReason,
+      });
     } else {
       onProgress?.({
         current: currentIndex,
@@ -652,8 +724,8 @@ export class GitHubSyncService {
       });
     }
 
-    // Add result as comment if present and closed
-    if (parent.result && shouldClose) {
+    // Add result as comment if present and closed (never for public-summary tasks)
+    if (parent.result && shouldClose && !hasPublicSummary(parent)) {
       await this.octokit.issues.createComment({
         owner: this.owner,
         repo: this.repo,
@@ -662,12 +734,12 @@ export class GitHubSyncService {
       });
     }
 
-    return {
-      issueNumber: issue.number,
-      issueUrl: issue.html_url,
-      repo: this.getRepoString(),
-      state: shouldClose ? "closed" : "open",
-    };
+    return this.issueMetadata(
+      parent,
+      issue.number,
+      shouldClose ? "closed" : "open",
+      issue.html_url,
+    );
   }
 
   /**
@@ -718,6 +790,10 @@ export class GitHubSyncService {
    * Includes root task metadata encoded in HTML comments for round-trip support.
    */
   private renderBody(task: Task, descendants: HierarchicalTask[]): string {
+    // Public-summary tasks show only their summary: no metadata comments
+    if (hasPublicSummary(task)) {
+      return task.public_summary;
+    }
     const rootMeta = renderTaskMetadataComments(task, "task");
     const body = renderHierarchicalIssueBody(task.description, descendants);
     return `${rootMeta.join("\n")}\n${body}`;
@@ -727,6 +803,10 @@ export class GitHubSyncService {
    * Build labels for a task.
    */
   private buildLabels(task: Task, shouldClose: boolean): string[] {
+    // Public-summary tasks get no dex labels (they would expose status and priority)
+    if (hasPublicSummary(task)) {
+      return [];
+    }
     let statusLabel: string;
     if (shouldClose) {
       statusLabel = `${this.labelPrefix}:completed`;

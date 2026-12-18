@@ -177,3 +177,18 @@ enabled = true
     });
   });
 });
+
+describe("default_local_only", () => {
+  it("is read from the config file and defaults to off", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dex-cfg-"));
+    try {
+      const file = path.join(dir, "dex.toml");
+      fs.writeFileSync(file, "");
+      expect(loadConfig({ configPath: file }).default_local_only).toBeFalsy();
+      fs.writeFileSync(file, "default_local_only = true\n");
+      expect(loadConfig({ configPath: file }).default_local_only).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

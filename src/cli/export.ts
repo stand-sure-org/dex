@@ -9,6 +9,7 @@ import {
 } from "../core/github/index.js";
 import type { GithubMetadata } from "../types.js";
 import { loadConfig } from "../core/config.js";
+import { isLocalOnly } from "../core/sync/index.js";
 
 export async function exportCommand(
   args: string[],
@@ -41,6 +42,10 @@ ${colors.bold}DIFFERENCE FROM SYNC:${colors.reset}
   Unlike 'dex sync', export creates GitHub issues without saving
   the issue metadata back to the task. This is useful for sharing
   tasks externally without enabling bidirectional sync.
+
+  Local-only tasks (and subtasks of one) are refused; local-only
+  subtasks of an exported task are left out of its issue. Use
+  'dex publish' to make a local-only task public.
 
 ${colors.bold}REQUIREMENTS:${colors.reset}
   - Git repository with GitHub remote
@@ -89,6 +94,14 @@ ${colors.bold}EXAMPLE:${colors.reset}
         console.error(
           `${colors.red}Error:${colors.reset} Task ${taskId} not found`,
         );
+        continue;
+      }
+
+      if (isLocalOnly(task, store.tasks)) {
+        console.error(
+          `${colors.red}Error:${colors.reset} Task ${colors.bold}${task.id}${colors.reset} is local-only and cannot be exported (use dex publish)`,
+        );
+        skippedCount++;
         continue;
       }
 

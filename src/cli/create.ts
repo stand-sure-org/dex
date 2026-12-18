@@ -21,6 +21,8 @@ export async function createCommand(
       priority: { short: "p", hasValue: true },
       parent: { hasValue: true },
       "blocked-by": { short: "b", hasValue: true },
+      "local-only": { hasValue: false },
+      "public-summary": { hasValue: true },
       help: { short: "h", hasValue: false },
     },
     "create",
@@ -39,6 +41,8 @@ ${colors.bold}OPTIONS:${colors.reset}
   -p, --priority <n>         Priority level (lower = higher priority, default: 1)
   --parent <id>              Parent task ID (creates subtask)
   -b, --blocked-by <ids>     Comma-separated task IDs that block this task
+  --local-only               Never sync or export this task (until dex publish)
+  --public-summary <text>    Text safe to share; the only body sent to GitHub
   -h, --help                 Show this help message
 
 ${colors.bold}EXAMPLES:${colors.reset}
@@ -47,6 +51,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
   dex create "Write tests" --description "Cover auth module" -p 2
   dex create "Subtask" --description "Part of bigger task" --parent abc123
   dex create "Deploy" --description "Release to prod" --blocked-by abc123,def456
+  dex create "Draft idea" --local-only
 `);
     return;
   }
@@ -78,6 +83,8 @@ ${colors.bold}EXAMPLES:${colors.reset}
       parent_id: getStringFlag(flags, "parent"),
       priority: parseIntFlag(flags, "priority"),
       blocked_by: blockedBy,
+      local_only: getBooleanFlag(flags, "local-only") || undefined,
+      public_summary: getStringFlag(flags, "public-summary"),
     });
 
     // Fetch related info for richer output

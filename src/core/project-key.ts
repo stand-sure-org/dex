@@ -48,7 +48,7 @@ function normalizeGitUrl(url: string): string {
     const parsed = new URL(url);
     const host = parsed.host;
     const path = parsed.pathname
-      .replace(/^\//, "")  // Remove leading slash
+      .replace(/^\//, "") // Remove leading slash
       .replace(/\.git$/, ""); // Remove .git suffix
     return `${host}-${path.replace(/\//g, "-")}`;
   } catch {

@@ -32,7 +32,8 @@ export class NotFoundError extends DexError {
   constructor(resourceType: string, resourceId: string, suggestion?: string) {
     super(
       `${resourceType} "${resourceId}" not found`,
-      suggestion ?? `Run "dex list --all" to see all available ${resourceType.toLowerCase()}s`
+      suggestion ??
+        `Run "dex list --all" to see all available ${resourceType.toLowerCase()}s`,
     );
     this.name = "NotFoundError";
     this.resourceType = resourceType;
@@ -78,7 +79,7 @@ export class DataCorruptionError extends StorageError {
     super(
       fullMessage,
       cause,
-      "Try restoring from a backup or delete the file to start fresh"
+      "Try restoring from a backup or delete the file to start fresh",
     );
     this.name = "DataCorruptionError";
     this.filePath = filePath;
@@ -89,7 +90,10 @@ export class DataCorruptionError extends StorageError {
  * Extract error message and suggestion from any error type.
  * Used for consistent error formatting across CLI and MCP interfaces.
  */
-export function extractErrorInfo(err: unknown): { message: string; suggestion?: string } {
+export function extractErrorInfo(err: unknown): {
+  message: string;
+  suggestion?: string;
+} {
   if (err instanceof DexError) {
     return { message: err.message, suggestion: err.suggestion };
   }

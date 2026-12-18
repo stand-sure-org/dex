@@ -26,7 +26,8 @@ export async function createMcpTestContext(): Promise<McpTestContext> {
   const storage = new FileStorage(tempDir);
 
   // Create linked transport pair
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
 
   // Create and connect server
   const server = createMcpServer(storage);
@@ -63,7 +64,9 @@ export function parseToolResponse<T>(result: CallToolResult): T {
     throw new Error("Unexpected response format: missing content array");
   }
 
-  const textBlock = content.find((c) => (c as { type: string }).type === "text");
+  const textBlock = content.find(
+    (c) => (c as { type: string }).type === "text",
+  );
   if (!textBlock) {
     throw new Error("No text content in response");
   }

@@ -17,9 +17,13 @@ function isValidShell(shell: string): shell is Shell {
 }
 
 export function completionCommand(args: string[]): void {
-  const { positional, flags } = parseArgs(args, {
-    help: { short: "h", hasValue: false },
-  }, "completion");
+  const { positional, flags } = parseArgs(
+    args,
+    {
+      help: { short: "h", hasValue: false },
+    },
+    "completion",
+  );
 
   if (getBooleanFlag(flags, "help") || !positional[0]) {
     printHelp();
@@ -29,8 +33,12 @@ export function completionCommand(args: string[]): void {
   const shell = positional[0];
 
   if (!isValidShell(shell)) {
-    console.error(`${colors.red}Error:${colors.reset} Unsupported shell: ${shell}`);
-    console.error(`Supported shells: ${Object.keys(SHELL_GENERATORS).join(", ")}`);
+    console.error(
+      `${colors.red}Error:${colors.reset} Unsupported shell: ${shell}`,
+    );
+    console.error(
+      `Supported shells: ${Object.keys(SHELL_GENERATORS).join(", ")}`,
+    );
     process.exit(1);
   }
 

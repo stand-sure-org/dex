@@ -4,7 +4,7 @@ import * as os from "node:os";
 import type { Task, TaskStore } from "../../types.js";
 import { TaskSchema } from "../../types.js";
 import { DataCorruptionError, StorageError } from "../../errors.js";
-import type { StorageEngine } from "./engine.js";
+import type { StorageEngine, WriteOptions } from "./engine.js";
 import { getStoragePath, type StorageMode } from "./paths.js";
 import { migrateFromSingleFile } from "./migrations.js";
 
@@ -104,7 +104,15 @@ export class FileStorage implements StorageEngine {
     return { tasks };
   }
 
-  write(store: TaskStore): void {
+  write(store: TaskStore, options?: WriteOptions): void {
+    if (options?.expectVersion) {
+      // No lock and no versions here: never pretend the check was made
+      throw new StorageError(
+        "Compare-and-set writes need the JSONL storage (FileStorage has no write lock)",
+        undefined,
+        "Use the default tasks.jsonl storage for board cards",
+      );
+    }
     this.ensureDirectory();
 
     // Get existing task IDs from files
@@ -165,8 +173,8 @@ export class FileStorage implements StorageEngine {
   /**
    * Async write implementation (wraps synchronous write)
    */
-  async writeAsync(store: TaskStore): Promise<void> {
-    this.write(store);
+  async writeAsync(store: TaskStore, options?: WriteOptions): Promise<void> {
+    this.write(store, options);
   }
 
   /**

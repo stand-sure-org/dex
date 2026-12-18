@@ -17,6 +17,7 @@ export async function archiveCommand(
       completed: { hasValue: false },
       except: { hasValue: true },
       "dry-run": { hasValue: false },
+      force: { short: "f", hasValue: false },
     },
     "archive",
   );
@@ -38,11 +39,14 @@ ${colors.bold}OPTIONS:${colors.reset}
   --completed                Archive ALL completed tasks (use with caution)
   --except <ids>             Comma-separated task IDs to exclude from bulk archive
   --dry-run                  Show what would be archived without making changes
+  -f, --force                Archive a board card (normally refused)
   -h, --help                 Show this help message
 
 ${colors.bold}REQUIREMENTS:${colors.reset}
   - Task and all descendants must be completed
   - Task must not have any incomplete ancestors
+  - Board cards (tasks with metadata.board) finish via the board: archiving
+    one needs --force, and bulk archive skips them
 
 ${colors.bold}DESCRIPTION:${colors.reset}
   Archives completed tasks and their descendants to reduce storage size.
@@ -92,7 +96,9 @@ ${colors.bold}EXAMPLES:${colors.reset}
   await exitIfTaskNotFound(task, id, service);
 
   try {
-    const result = await service.archive(id);
+    const result = await service.archive(id, {
+      force: getBooleanFlag(flags, "force"),
+    });
     displayArchiveResult(result, false);
   } catch (err) {
     console.error(formatCliError(err));

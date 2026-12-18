@@ -1,5 +1,6 @@
 import type { CliOptions } from "./utils.js";
-import { createService, formatCliError } from "./utils.js";
+import { createService, failCli, formatCliError } from "./utils.js";
+import { ValidationError } from "../errors.js";
 import { colors } from "./colors.js";
 import {
   getBooleanFlag,
@@ -23,6 +24,7 @@ export async function createCommand(
       "blocked-by": { short: "b", hasValue: true },
       "local-only": { hasValue: false },
       "public-summary": { hasValue: true },
+      json: { hasValue: false },
       help: { short: "h", hasValue: false },
     },
     "create",
@@ -43,6 +45,8 @@ ${colors.bold}OPTIONS:${colors.reset}
   -b, --blocked-by <ids>     Comma-separated task IDs that block this task
   --local-only               Never sync or export this task (until dex publish)
   --public-summary <text>    Text safe to share; the only body sent to GitHub
+  --json                     Print the created task (with id and version) as
+                             JSON; errors also go to stdout as a JSON object
   -h, --help                 Show this help message
 
 ${colors.bold}EXAMPLES:${colors.reset}
@@ -59,8 +63,18 @@ ${colors.bold}EXAMPLES:${colors.reset}
   // Accept name from positional arg or -n flag
   const name = positional[0] || getStringFlag(flags, "name");
   const description = getStringFlag(flags, "description");
+  const json = getBooleanFlag(flags, "json");
 
   if (!name) {
+    if (json) {
+      failCli(
+        new ValidationError(
+          "name is required",
+          'Usage: dex create "task name" [--description "details"]',
+        ),
+        true,
+      );
+    }
     console.error(`${colors.red}Error:${colors.reset} name is required`);
     console.error(`Usage: dex create "task name" [--description "details"]`);
     process.exit(1);
@@ -76,8 +90,9 @@ ${colors.bold}EXAMPLES:${colors.reset}
     : undefined;
 
   const service = createService(options);
+  let task;
   try {
-    const task = await service.create({
+    task = await service.create({
       name,
       description,
       parent_id: getStringFlag(flags, "parent"),
@@ -86,7 +101,18 @@ ${colors.bold}EXAMPLES:${colors.reset}
       local_only: getBooleanFlag(flags, "local-only") || undefined,
       public_summary: getStringFlag(flags, "public-summary"),
     });
+  } catch (err) {
+    if (json) failCli(err, true);
+    console.error(formatCliError(err));
+    process.exit(1);
+  }
 
+  if (json) {
+    console.log(JSON.stringify(task, null, 2));
+    return;
+  }
+
+  try {
     // Fetch related info for richer output
     const ancestors = await service.getAncestors(task.id);
     const blockedByTasks = await service.getIncompleteBlockers(task.id);

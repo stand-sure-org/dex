@@ -113,6 +113,28 @@ export class ConflictError extends DexError {
 }
 
 /**
+ * Error thrown by a compare-and-set write (`dex board set --if-version`)
+ * when the task's version in the file is not the one the caller expected.
+ * A task without a version counts as version 0.
+ */
+export class VersionMismatchError extends DexError {
+  readonly taskId: string;
+  readonly expected: number;
+  readonly actual: number;
+
+  constructor(taskId: string, expected: number, actual: number) {
+    super(
+      `Task "${taskId}" is at version ${actual}, not ${expected}`,
+      "Re-read the task and retry with its current version",
+    );
+    this.name = "VersionMismatchError";
+    this.taskId = taskId;
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
+/**
  * Extract error message and suggestion from any error type.
  * Used for consistent error formatting across CLI and MCP interfaces.
  */

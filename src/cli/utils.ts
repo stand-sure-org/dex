@@ -3,7 +3,7 @@ import type { StorageEngine } from "../core/storage/index.js";
 import type { SyncRegistry } from "../core/sync/index.js";
 import type { SyncConfig } from "../core/config.js";
 import type { Task } from "../types.js";
-import { extractErrorInfo } from "../errors.js";
+import { VersionMismatchError, extractErrorInfo } from "../errors.js";
 import * as readline from "readline";
 import { colors } from "./colors.js";
 
@@ -62,6 +62,32 @@ export function formatCliError(err: unknown): string {
     output += `\n${colors.dim}Hint: ${suggestion}${colors.reset}`;
   }
   return output;
+}
+
+/** The JSON error object printed on stdout by commands run with --json. */
+export function jsonError(err: unknown): Record<string, unknown> {
+  if (err instanceof VersionMismatchError) {
+    return { error: "version", expected: err.expected, actual: err.actual };
+  }
+  const { message, suggestion } = extractErrorInfo(err);
+  return suggestion ? { error: message, suggestion } : { error: message };
+}
+
+/** Exit code for a compare-and-set that lost (VersionMismatchError). */
+export const EXIT_VERSION_MISMATCH = 3;
+
+/**
+ * Report an error and exit: the message (and hint) on stderr as always, and
+ * with --json also a JSON error object on stdout. Exits 3 on a version
+ * mismatch, else 1. Never call this inside a try whose catch calls it again
+ * (tests mock process.exit to throw).
+ */
+export function failCli(err: unknown, json: boolean): never {
+  if (json) {
+    console.log(JSON.stringify(jsonError(err)));
+  }
+  console.error(formatCliError(err));
+  process.exit(err instanceof VersionMismatchError ? EXIT_VERSION_MISMATCH : 1);
 }
 
 export function promptConfirm(question: string): Promise<boolean> {

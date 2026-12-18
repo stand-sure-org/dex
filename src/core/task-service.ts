@@ -14,7 +14,21 @@ import type {
   ArchivedTask,
   GithubMetadata,
 } from "../types.js";
-import { NotFoundError, ValidationError } from "../errors.js";
+import {
+  NotFoundError,
+  ValidationError,
+  VersionMismatchError,
+} from "../errors.js";
+import { canonicalJson } from "./storage/task-merge.js";
+import {
+  applyBoardPatch,
+  assertNoBoardCards,
+  boardWriteRefused,
+  isBoardCard,
+  isPlainObject,
+  withoutBoard,
+  type BoardPatch,
+} from "./board.js";
 import {
   syncParentChild,
   syncAddBlocker,
@@ -87,6 +101,17 @@ export interface BulkArchiveOptions {
   exceptIds?: string[];
   /** Preview what would be archived without making changes */
   dryRun?: boolean;
+}
+
+export interface BoardSetInput {
+  /** Compare-and-set: write only if the task is at this version (absent = 0) */
+  ifVersion: number;
+  /** Merged into metadata.board one level deep; a null value deletes a key */
+  patch: BoardPatch;
+  /** Also complete the task, in the same write */
+  complete?: boolean;
+  /** Result text to record when completing */
+  result?: string;
 }
 
 export interface ArchiveResult {
@@ -259,6 +284,9 @@ export class TaskService {
       );
     }
     const localOnly = input.local_only ?? this.defaultLocalOnly;
+    if (input.metadata?.board !== undefined) {
+      throw boardWriteRefused();
+    }
 
     const store = await this.storage.readAsync();
     const now = new Date().toISOString();
@@ -364,7 +392,7 @@ export class TaskService {
 
   async update(input: UpdateTaskInput): Promise<Task> {
     if (input.delete) {
-      return await this.delete(input.id);
+      return await this.delete(input.id, { force: input.force });
     }
 
     const store = await this.storage.readAsync();
@@ -377,6 +405,21 @@ export class TaskService {
     const task = store.tasks[index];
     const oldParentId = task.parent_id;
     const now = new Date().toISOString();
+
+    // Board cards are started and completed through the board
+    if (
+      input.started_at !== undefined &&
+      input.started_at !== task.started_at
+    ) {
+      assertNoBoardCards([task], "start", input.force);
+    }
+    if (input.completed !== undefined && input.completed !== task.completed) {
+      assertNoBoardCards(
+        [task],
+        input.completed ? "complete" : "reopen",
+        input.force,
+      );
+    }
 
     if (input.local_only === false && task.local_only) {
       throw new ValidationError(
@@ -456,7 +499,7 @@ export class TaskService {
     if (input.result !== undefined) task.result = input.result;
     if (input.started_at !== undefined) task.started_at = input.started_at;
     if (input.metadata !== undefined) {
-      task.metadata = input.metadata;
+      task.metadata = this.keepBoard(task.metadata, input.metadata);
     }
 
     // Handle add_blocked_by
@@ -528,13 +571,99 @@ export class TaskService {
   }
 
   /**
+   * The metadata to store when update() is given `incoming`: metadata.board
+   * always stays as stored (only boardSet writes it). Leaving board out of
+   * `incoming` keeps it; giving a different board is refused.
+   */
+  private keepBoard(
+    stored: Task["metadata"],
+    incoming: Task["metadata"],
+  ): Task["metadata"] {
+    const board = stored?.board;
+    if (
+      incoming?.board !== undefined &&
+      canonicalJson(incoming.board) !== canonicalJson(board)
+    ) {
+      throw boardWriteRefused();
+    }
+    if (board === undefined) {
+      return incoming === null ? null : withoutBoard(incoming);
+    }
+    return { ...withoutBoard(incoming), board };
+  }
+
+  /**
+   * The only writer of metadata.board (`dex board set`). Compare-and-set:
+   * refuses with VersionMismatchError unless the task is at `ifVersion`,
+   * checked by storage under its write lock against the file as it is then.
+   * Merges `patch` into metadata.board one level deep (null deletes a key)
+   * and, with `complete`, completes the task in the same write. Never syncs.
+   */
+  async boardSet(id: string, input: BoardSetInput): Promise<Task> {
+    if (!isPlainObject(input.patch)) {
+      throw new ValidationError(
+        "The board patch must be a JSON object",
+        'Example: --patch \'{"column":"doing"}\'',
+      );
+    }
+    if (!Number.isInteger(input.ifVersion) || input.ifVersion < 0) {
+      throw new ValidationError(
+        `Invalid version ${input.ifVersion}: expected a whole number >= 0`,
+      );
+    }
+
+    const store = await this.storage.readAsync();
+    const task = store.tasks.find((t) => t.id === id);
+    if (!task) {
+      throw new NotFoundError("Task", id);
+    }
+    // Fail fast on what was read; storage checks again under its lock
+    const actual = task.version ?? 0;
+    if (actual !== input.ifVersion) {
+      throw new VersionMismatchError(id, input.ifVersion, actual);
+    }
+
+    const now = new Date().toISOString();
+    if (input.complete) {
+      const descendants = new Set<string>();
+      collectDescendantIds(store.tasks, id, descendants);
+      const pending = store.tasks.filter(
+        (t) => descendants.has(t.id) && !t.completed,
+      );
+      if (pending.length > 0) {
+        throw new ValidationError(
+          `Cannot complete: ${pending.length} subtask${pending.length > 1 ? "s" : ""} still pending`,
+          "Complete or delete all subtasks first",
+        );
+      }
+      if (!task.completed) {
+        task.completed = true;
+        task.completed_at = now;
+      }
+      if (!task.started_at) task.started_at = now;
+      if (input.result !== undefined) task.result = input.result;
+    }
+
+    task.metadata = {
+      ...task.metadata,
+      board: applyBoardPatch(task.metadata?.board, input.patch),
+    };
+    task.updated_at = now;
+
+    await this.storage.writeAsync(store, {
+      expectVersion: { id, version: input.ifVersion },
+    });
+    return store.tasks.find((t) => t.id === id) ?? task;
+  }
+
+  /**
    * Delete a task and all its descendants.
    * Closes any associated remote issues (e.g., GitHub issues) before deleting.
    * @param id The task ID to delete
    * @returns The deleted task
    * @throws NotFoundError if the task does not exist
    */
-  async delete(id: string): Promise<Task> {
+  async delete(id: string, options?: { force?: boolean }): Promise<Task> {
     const store = await this.storage.readAsync();
     const index = store.tasks.findIndex((t) => t.id === id);
 
@@ -547,6 +676,11 @@ export class TaskService {
     // Cascade delete all descendants
     const toDelete = new Set<string>([id]);
     collectDescendantIds(store.tasks, id, toDelete);
+    assertNoBoardCards(
+      store.tasks.filter((t) => toDelete.has(t.id)),
+      "delete",
+      options?.force,
+    );
 
     // Close remote issues for all tasks being deleted
     await this.closeRemoteIssues(store, toDelete);
@@ -733,6 +867,7 @@ export class TaskService {
 
     // Auto-set started_at if task was never started
     const task = store.tasks.find((t) => t.id === id);
+    if (task) assertNoBoardCards([task], "complete", options?.force);
     const now = new Date().toISOString();
     const started_at = task && !task.started_at ? now : undefined;
 
@@ -740,9 +875,13 @@ export class TaskService {
       id,
       completed: true,
       result,
-      // Add to what is there; update() replaces metadata as a whole
-      metadata: metadata ? { ...task?.metadata, ...metadata } : undefined,
+      // Add to what is there; update() replaces metadata as a whole (and
+      // keeps metadata.board as stored)
+      metadata: metadata
+        ? { ...withoutBoard(task?.metadata), ...withoutBoard(metadata) }
+        : undefined,
       started_at,
+      force: options?.force,
     });
   }
 
@@ -770,6 +909,8 @@ export class TaskService {
       );
     }
 
+    assertNoBoardCards([task], "start", options?.force);
+
     if (task.started_at && !options?.force) {
       throw new ValidationError(
         "Task is already in progress and may be being worked on by someone else",
@@ -781,6 +922,7 @@ export class TaskService {
     return await this.update({
       id,
       started_at: now,
+      force: options?.force,
     });
   }
 
@@ -818,7 +960,10 @@ export class TaskService {
    * @throws NotFoundError if task doesn't exist
    * @throws ValidationError if task can't be archived
    */
-  async archive(id: string): Promise<ArchiveResult> {
+  async archive(
+    id: string,
+    options?: { force?: boolean },
+  ): Promise<ArchiveResult> {
     const store = await this.storage.readAsync();
     const allTasks = store.tasks;
 
@@ -865,6 +1010,11 @@ export class TaskService {
       );
     }
 
+    assertNoBoardCards(
+      [collected.root, ...collected.descendants],
+      "archive",
+      options?.force,
+    );
     return this.executeArchive([collected]);
   }
 
@@ -914,13 +1064,15 @@ export class TaskService {
         continue;
       }
 
-      // Check if this is an archivable root
+      // Check if this is an archivable root (board cards finish via the board)
       const collected = collectArchivableTasks(task.id, allTasks);
-      if (collected) {
+      if (collected && !this.hasBoardCard(collected)) {
         // Only archive root tasks (not tasks whose parent would also be archived)
         const parent = task.parent_id
           ? allTasks.find((t) => t.id === task.parent_id)
           : null;
+        // A parent skipped for holding a board card still counts: its
+        // completed subtasks stay with it instead of being archived alone
         const parentWouldBeArchived =
           parent &&
           parent.completed &&
@@ -963,6 +1115,10 @@ export class TaskService {
     }
 
     return this.executeArchive(archivableCollections);
+  }
+
+  private hasBoardCard(collected: CollectedArchiveTasks): boolean {
+    return [collected.root, ...collected.descendants].some(isBoardCard);
   }
 
   /**

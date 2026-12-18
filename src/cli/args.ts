@@ -24,6 +24,7 @@ export const COMMANDS = [
   "rm",
   "remove",
   "archive",
+  "board",
   "plan",
   "sync",
   "import",

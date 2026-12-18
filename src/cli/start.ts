@@ -26,7 +26,8 @@ ${colors.bold}ARGUMENTS:${colors.reset}
   <task-id>                  Task ID to start (required)
 
 ${colors.bold}OPTIONS:${colors.reset}
-  -f, --force                Re-claim a task that's already in progress
+  -f, --force                Re-claim a task that's already in progress, or
+                             start a board card (normally refused)
   -h, --help                 Show this help message
 
 ${colors.bold}EXAMPLES:${colors.reset}

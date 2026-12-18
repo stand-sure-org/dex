@@ -27,7 +27,10 @@ describe("plan-parser", () => {
 
   it("strips 'Plan:' prefix from title", async () => {
     const planPath = path.join(tempDir, "test-plan.md");
-    await fs.writeFile(planPath, "# Plan: Add JWT Authentication\n\nDetails...");
+    await fs.writeFile(
+      planPath,
+      "# Plan: Add JWT Authentication\n\nDetails...",
+    );
 
     const result = await parsePlanFile(planPath);
 
@@ -36,7 +39,10 @@ describe("plan-parser", () => {
 
   it("strips 'plan:' prefix (case-insensitive)", async () => {
     const planPath = path.join(tempDir, "test-plan.md");
-    await fs.writeFile(planPath, "# plan: Feature Implementation\n\nDetails...");
+    await fs.writeFile(
+      planPath,
+      "# plan: Feature Implementation\n\nDetails...",
+    );
 
     const result = await parsePlanFile(planPath);
 
@@ -57,7 +63,7 @@ describe("plan-parser", () => {
     const planPath = path.join(tempDir, "test-plan.md");
     await fs.writeFile(
       planPath,
-      "# First Title\n\nSome content.\n\n# Second Title\n\nMore content."
+      "# First Title\n\nSome content.\n\n# Second Title\n\nMore content.",
     );
 
     const result = await parsePlanFile(planPath);

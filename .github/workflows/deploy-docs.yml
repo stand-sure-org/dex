@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/redirect/**'
-      - '.github/workflows/deploy-docs.yml'
+      - "docs/redirect/**"
+      - ".github/workflows/deploy-docs.yml"
   workflow_dispatch:
 
 permissions:

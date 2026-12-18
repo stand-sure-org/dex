@@ -5,7 +5,9 @@ import { execSync } from "node:child_process";
  * @param tokenEnv Environment variable name to check first (default: GITHUB_TOKEN)
  * @returns Token string or null if not found
  */
-export function getGitHubToken(tokenEnv: string = "GITHUB_TOKEN"): string | null {
+export function getGitHubToken(
+  tokenEnv: string = "GITHUB_TOKEN",
+): string | null {
   // First try environment variable
   const envToken = process.env[tokenEnv];
   if (envToken) {

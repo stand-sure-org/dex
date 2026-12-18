@@ -69,7 +69,7 @@ describe("response utilities", () => {
     it("includes suggestion from ValidationError", () => {
       const error = new ValidationError(
         "Invalid parent",
-        "Cannot nest more than 3 levels"
+        "Cannot nest more than 3 levels",
       );
       const response = errorResponse(error);
 

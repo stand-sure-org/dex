@@ -22,8 +22,14 @@ describe("getProjectKey", () => {
     ["https://github.com/owner/repo.git", "github.com-owner-repo"],
     ["https://github.com/owner/repo", "github.com-owner-repo"],
     ["https://gitlab.com/owner/repo.git", "gitlab.com-owner-repo"],
-    ["https://gitlab.com/org/subgroup/repo.git", "gitlab.com-org-subgroup-repo"],
-    ["https://git.company.com/team/project.git", "git.company.com-team-project"],
+    [
+      "https://gitlab.com/org/subgroup/repo.git",
+      "gitlab.com-org-subgroup-repo",
+    ],
+    [
+      "https://git.company.com/team/project.git",
+      "git.company.com-team-project",
+    ],
     ["https://github.com/my-org/my-repo.git", "github.com-my-org-my-repo"],
     ["git@github.com:my_org/my_repo.git", "github.com-my_org-my_repo"],
   ])("normalizes remote URL %s to %s", (remoteUrl, expectedKey) => {

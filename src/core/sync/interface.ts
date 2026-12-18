@@ -5,12 +5,7 @@ import type { Task, TaskStore } from "../../types.js";
  * Each integration has a unique ID used for configuration and metadata storage.
  */
 export type IntegrationId =
-  | "github"
-  | "shortcut"
-  | "gitlab"
-  | "linear"
-  | "jira"
-  | "bitbucket";
+  "github" | "shortcut" | "gitlab" | "linear" | "jira" | "bitbucket";
 
 /**
  * Base interface for integration-specific metadata.

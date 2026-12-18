@@ -43,7 +43,10 @@ describe("parseArgs", () => {
   });
 
   it("handles mixed positional and flags", () => {
-    const result = parseArgs(["task1", "-d", "desc", "--verbose", "task2"], flagDefs);
+    const result = parseArgs(
+      ["task1", "-d", "desc", "--verbose", "task2"],
+      flagDefs,
+    );
     expect(result.positional).toEqual(["task1", "task2"]);
     expect(result.flags.description).toBe("desc");
     expect(result.flags.verbose).toBe(true);
@@ -93,12 +96,16 @@ describe("formatAge", () => {
   });
 
   it("formats hours ago", () => {
-    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    const threeHoursAgo = new Date(
+      Date.now() - 3 * 60 * 60 * 1000,
+    ).toISOString();
     expect(formatAge(threeHoursAgo)).toBe("3h ago");
   });
 
   it("formats days ago", () => {
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const twoDaysAgo = new Date(
+      Date.now() - 2 * 24 * 60 * 60 * 1000,
+    ).toISOString();
     expect(formatAge(twoDaysAgo)).toBe("2d ago");
   });
 

@@ -150,7 +150,9 @@ describe("JsonlStorage", () => {
 
       const store = storage.read();
       expect(store.tasks).toHaveLength(1);
-      expect(store.tasks[0].completed_at).toBe("2026-02-05T08:56:48.487608+00:00");
+      expect(store.tasks[0].completed_at).toBe(
+        "2026-02-05T08:56:48.487608+00:00",
+      );
     });
 
     it("throws StorageError when file cannot be read", () => {

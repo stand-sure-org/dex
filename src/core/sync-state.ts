@@ -45,7 +45,10 @@ export function getSyncState(storagePath: string): SyncState {
  * Update sync state after successful sync.
  * Creates the file if it doesn't exist.
  */
-export function updateSyncState(storagePath: string, state: Partial<SyncState>): void {
+export function updateSyncState(
+  storagePath: string,
+  state: Partial<SyncState>,
+): void {
   const filePath = getSyncStatePath(storagePath);
   const current = getSyncState(storagePath);
 
@@ -93,7 +96,9 @@ export function parseDuration(duration: string): number | null {
 export function isSyncStale(storagePath: string, maxAge: string): boolean {
   const ms = parseDuration(maxAge);
   if (ms === null) {
-    console.warn(`Invalid max_age format: "${maxAge}". Expected format: "30m", "1h", "1d"`);
+    console.warn(
+      `Invalid max_age format: "${maxAge}". Expected format: "30m", "1h", "1d"`,
+    );
     return false;
   }
 

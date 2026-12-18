@@ -61,7 +61,7 @@ describe("sync-state", () => {
       const timestamp = "2025-01-25T10:30:00Z";
       fs.writeFileSync(
         path.join(tempDir, "sync-state.json"),
-        JSON.stringify({ lastSync: timestamp })
+        JSON.stringify({ lastSync: timestamp }),
       );
 
       const state = getSyncState(tempDir);
@@ -69,10 +69,7 @@ describe("sync-state", () => {
     });
 
     it("returns default state for invalid JSON", () => {
-      fs.writeFileSync(
-        path.join(tempDir, "sync-state.json"),
-        "not valid json"
-      );
+      fs.writeFileSync(path.join(tempDir, "sync-state.json"), "not valid json");
 
       const state = getSyncState(tempDir);
       expect(state).toEqual({ lastSync: null });
@@ -86,7 +83,7 @@ describe("sync-state", () => {
 
       const content = fs.readFileSync(
         path.join(tempDir, "sync-state.json"),
-        "utf-8"
+        "utf-8",
       );
       const state = JSON.parse(content);
       expect(state.lastSync).toBe(timestamp);
@@ -98,7 +95,7 @@ describe("sync-state", () => {
 
       fs.writeFileSync(
         path.join(tempDir, "sync-state.json"),
-        JSON.stringify({ lastSync: oldTimestamp })
+        JSON.stringify({ lastSync: oldTimestamp }),
       );
 
       updateSyncState(tempDir, { lastSync: newTimestamp });
@@ -115,7 +112,9 @@ describe("sync-state", () => {
 
     it("returns true when sync is older than max_age", () => {
       // Set lastSync to 2 hours ago
-      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+      const twoHoursAgo = new Date(
+        Date.now() - 2 * 60 * 60 * 1000,
+      ).toISOString();
       updateSyncState(tempDir, { lastSync: twoHoursAgo });
 
       expect(isSyncStale(tempDir, "1h")).toBe(true);
@@ -123,7 +122,9 @@ describe("sync-state", () => {
 
     it("returns false when sync is newer than max_age", () => {
       // Set lastSync to 30 minutes ago
-      const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const thirtyMinutesAgo = new Date(
+        Date.now() - 30 * 60 * 1000,
+      ).toISOString();
       updateSyncState(tempDir, { lastSync: thirtyMinutesAgo });
 
       expect(isSyncStale(tempDir, "1h")).toBe(false);
@@ -139,7 +140,9 @@ describe("sync-state", () => {
 
     it("handles edge case at exactly max_age boundary", () => {
       // Set lastSync to just under 1 hour ago (accounts for test execution time)
-      const justUnderOneHourAgo = new Date(Date.now() - 60 * 60 * 1000 + 100).toISOString();
+      const justUnderOneHourAgo = new Date(
+        Date.now() - 60 * 60 * 1000 + 100,
+      ).toISOString();
       updateSyncState(tempDir, { lastSync: justUnderOneHourAgo });
 
       // At the boundary, we use > not >=, so exactly at the boundary is NOT stale

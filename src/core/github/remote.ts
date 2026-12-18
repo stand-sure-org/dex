@@ -87,11 +87,11 @@ export function getGitHubRepo(cwd: string = process.cwd()): GitHubRepo | null {
  */
 export function parseGitHubIssueRef(
   ref: string,
-  defaultRepo?: GitHubRepo
+  defaultRepo?: GitHubRepo,
 ): { owner: string; repo: string; number: number } | null {
   // Full URL: https://github.com/owner/repo/issues/123
   const urlMatch = ref.match(
-    /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/
+    /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/,
   );
   if (urlMatch) {
     return {

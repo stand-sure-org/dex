@@ -87,6 +87,32 @@ export class DataCorruptionError extends StorageError {
 }
 
 /**
+ * Error thrown when a write would overwrite a task that another process
+ * changed (or deleted) after this process read it.
+ */
+export class ConflictError extends DexError {
+  /** The ID of the task that was changed concurrently */
+  readonly taskId: string;
+  /** The field both sides changed, when the conflict is on one field */
+  readonly field?: string;
+
+  constructor(
+    taskId: string,
+    options?: { field?: string; suggestion?: string },
+  ) {
+    const where = options?.field ? ` (field "${options.field}")` : "";
+    super(
+      `Task "${taskId}" was changed by another process while this command was running${where}`,
+      options?.suggestion ??
+        "Re-run the command to apply it to the latest version",
+    );
+    this.name = "ConflictError";
+    this.taskId = taskId;
+    this.field = options?.field;
+  }
+}
+
+/**
  * Extract error message and suggestion from any error type.
  * Used for consistent error formatting across CLI and MCP interfaces.
  */

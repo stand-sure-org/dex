@@ -102,6 +102,9 @@ const TaskSchemaBase = storedObject({
   blockedBy: z.array(z.string().min(1)).default([]), // Tasks that block this one
   blocks: z.array(z.string().min(1)).default([]), // Tasks this one blocks
   children: z.array(z.string().min(1)).default([]), // Child task IDs (inverse of parent_id)
+  // Bumped by storage each time the task's content changes. Owned by storage;
+  // callers never set it. Absent on tasks written before versioning existed.
+  version: z.number().int().nonnegative().optional(),
 });
 
 // Preprocess to convert old fields for backwards compatibility

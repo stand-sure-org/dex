@@ -953,12 +953,14 @@ export class TaskService {
     const idsToRemove = new Set(allToArchive.map((t) => t.id));
     const remainingTasks = allTasks.filter((t) => !idsToRemove.has(t.id));
 
-    const updatedStore: TaskStore = { tasks: remainingTasks };
+    // Write the store object that was read, so storage merges against what
+    // this call read rather than whatever was read last.
+    store.tasks = remainingTasks;
     for (const archivedId of idsToRemove) {
-      cleanupTaskReferences(updatedStore, archivedId);
+      cleanupTaskReferences(store, archivedId);
     }
 
-    await this.storage.writeAsync(updatedStore);
+    await this.storage.writeAsync(store);
 
     return {
       archivedTasks: allArchivedTasks,

@@ -317,6 +317,72 @@ describe("board cards (CLI)", () => {
     });
   });
 
+  // board-milestones D13
+  describe("dex edit --if-version", () => {
+    it("writes text, blockers and the board patch in one write", async () => {
+      const id = await card();
+      const blocker = await create("Blocker");
+      await run([
+        "edit",
+        id,
+        "--if-version",
+        "2",
+        "-n",
+        "Renamed",
+        "--add-blocker",
+        blocker,
+        "--board-patch",
+        '{"column":"doing","points":2}',
+        "--json",
+      ]);
+      expect(json<Task>()).toMatchObject({
+        id,
+        name: "Renamed",
+        blockedBy: [blocker],
+        version: 3,
+      });
+      expect(raw(id)!.metadata?.board).toEqual({ column: "doing", points: 2 });
+    });
+
+    it("a stale version exits 3 with the version error JSON and writes nothing", async () => {
+      const id = await card();
+      await expectExit(
+        run(["edit", id, "--if-version", "1", "-n", "x", "--json"]),
+      );
+      expect(mockExit).toHaveBeenCalledWith(3);
+      expect(json()).toEqual({ error: "version", expected: 1, actual: 2 });
+      expect(raw(id)!).toMatchObject({ name: "Card", version: 2 });
+    });
+
+    it("refuses --board-patch without --if-version, and bad values", async () => {
+      const id = await card();
+      for (const args of [
+        ["--board-patch", '{"column":"doing"}'],
+        ["--if-version", "two", "-n", "x"],
+        ["--if-version", "2", "--board-patch", "[1]"],
+        ["--if-version", "2", "--board-patch", "{nope"],
+      ]) {
+        clear();
+        await expectExit(run(["edit", id, ...args, "--json"]));
+        expect(json().error).toBeTruthy();
+      }
+      expect(raw(id)!.version).toBe(2);
+    });
+
+    it("makes no HTTP calls even for a task that is not local_only", async () => {
+      const id = await create("Public");
+      expect(raw(id)!.local_only).toBeFalsy();
+      const syncRegistry = createTestSyncRegistry({ github: {}, shortcut: {} });
+      const trap = trapHttp();
+      await runCli(["edit", id, "--if-version", "1", "-n", "Renamed"], {
+        storage,
+        syncRegistry,
+      });
+      expect(trap.calls).toEqual([]);
+      expect(raw(id)!.name).toBe("Renamed");
+    });
+  });
+
   describe("guard rails on board cards (F8)", () => {
     it("dex start refuses, --force works", async () => {
       const id = await card();

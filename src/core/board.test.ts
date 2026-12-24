@@ -452,4 +452,150 @@ describe("TaskService board cards", () => {
       expect(plan?.remainingTasks.map((t) => t.id)).toEqual(["card0001"]);
     });
   });
+
+  // board-milestones D13: one compare-and-set for text, parent, blockers and
+  // metadata.board, so a PATCH is never half applied.
+  describe("update with ifVersion", () => {
+    it("writes text, parent, blockers and the board patch in one write", async () => {
+      const c = await card();
+      const parent = await service.create({ name: "Milestone" });
+      const blocker = await service.create({ name: "Blocker" });
+
+      const after = await service.update(
+        {
+          id: c.id,
+          name: "Renamed",
+          description: "New text",
+          priority: 3,
+          parent_id: parent.id,
+          add_blocked_by: [blocker.id],
+        },
+        { ifVersion: 2, boardPatch: { column: "doing", points: 3 } },
+      );
+
+      expect(after.version).toBe(3);
+      const stored = raw(c.id);
+      expect(stored).toMatchObject({
+        name: "Renamed",
+        description: "New text",
+        priority: 3,
+        parent_id: parent.id,
+        blockedBy: [blocker.id],
+        version: 3,
+      });
+      expect(stored.metadata?.board).toEqual({ column: "doing", points: 3 });
+      expect(raw(blocker.id).blocks).toEqual([c.id]);
+    });
+
+    it("refuses a stale version and writes nothing", async () => {
+      const c = await card();
+      const blocker = await service.create({ name: "Blocker" });
+      await expect(
+        service.update(
+          { id: c.id, name: "Renamed", add_blocked_by: [blocker.id] },
+          { ifVersion: 1, boardPatch: { column: "doing" } },
+        ),
+      ).rejects.toMatchObject({ expected: 1, actual: 2 });
+
+      expect(raw(c.id)).toMatchObject({
+        name: "Card",
+        blockedBy: [],
+        version: 2,
+      });
+      expect(raw(c.id).metadata?.board).toEqual({ column: "todo" });
+      expect(raw(blocker.id).blocks).toEqual([]);
+    });
+
+    it("of two edits on one version, one wins and the other writes nothing", async () => {
+      const c = await card();
+      const other = new TaskService({
+        storage: new JsonlStorage({ path: tempDir }),
+        syncRegistry: null,
+      });
+      await storage.readAsync();
+      await other.update(
+        { id: c.id, name: "First" },
+        { ifVersion: 2, boardPatch: { lane: "a" } },
+      );
+      await expect(
+        service.update(
+          { id: c.id, description: "Second" },
+          { ifVersion: 2, boardPatch: { column: "done" } },
+        ),
+      ).rejects.toBeInstanceOf(VersionMismatchError);
+
+      expect(raw(c.id)).toMatchObject({
+        name: "First",
+        description: "",
+        version: 3,
+      });
+      expect(raw(c.id).metadata?.board).toEqual({ column: "todo", lane: "a" });
+    });
+
+    it("a refused part (unknown blocker) leaves the rest unwritten", async () => {
+      const c = await card();
+      await expect(
+        service.update(
+          { id: c.id, name: "Renamed", add_blocked_by: ["nosuch00"] },
+          { ifVersion: 2, boardPatch: { column: "doing" } },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      expect(raw(c.id)).toMatchObject({ name: "Card", version: 2 });
+      expect(raw(c.id).metadata?.board).toEqual({ column: "todo" });
+    });
+
+    it("works without a board patch, and creates the board on a plain task", async () => {
+      const t = await service.create({ name: "Plain" });
+      await service.update({ id: t.id, name: "A" }, { ifVersion: 1 });
+      expect(raw(t.id)).toMatchObject({ name: "A", version: 2 });
+      expect(raw(t.id).metadata?.board).toBeUndefined();
+
+      await service.update(
+        { id: t.id },
+        { ifVersion: 2, boardPatch: { kind: "milestone" } },
+      );
+      expect(raw(t.id).metadata?.board).toEqual({ kind: "milestone" });
+    });
+
+    it("refuses a board patch without ifVersion, or one that is not an object", async () => {
+      const c = await card();
+      await expect(
+        service.update({ id: c.id }, { boardPatch: { column: "doing" } }),
+      ).rejects.toBeInstanceOf(ValidationError);
+      await expect(
+        service.update(
+          { id: c.id },
+          {
+            ifVersion: 2,
+            boardPatch: [] as unknown as Record<string, unknown>,
+          },
+        ),
+      ).rejects.toBeInstanceOf(ValidationError);
+      await expect(
+        service.update({ id: c.id }, { ifVersion: -1 }),
+      ).rejects.toBeInstanceOf(ValidationError);
+      expect(raw(c.id).version).toBe(2);
+    });
+
+    it("never syncs, like board set", async () => {
+      const registry = new SyncRegistry();
+      registry.register(
+        new GitHubSyncService({ repo: { owner: "o", repo: "r" }, token: "t" }),
+      );
+      const synced = new TaskService({ storage, syncRegistry: registry });
+      const plain = await new TaskService({
+        storage,
+        syncRegistry: null,
+      }).create({
+        name: "Public card",
+      });
+
+      const trap = trapHttp();
+      await synced.update(
+        { id: plain.id, name: "renamed" },
+        { ifVersion: 1, boardPatch: { column: "todo" } },
+      );
+      expect(trap.calls).toEqual([]);
+    });
+  });
 });

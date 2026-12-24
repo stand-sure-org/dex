@@ -35,6 +35,9 @@ ${colors.bold}COMMANDS:${colors.reset}
   edit <id> --public-summary "..." Set the text safe to publish
   edit <id> --local-only           Stop syncing task (sticky)
   edit <id> ... --json             Print the updated task as JSON
+  edit <id> --if-version <n> ... [--board-patch <json>]
+                                   One compare-and-set write (text, parent,
+                                     blockers, metadata.board); never syncs
   update                           Alias for edit command
   start <id>                       Mark task as in progress
   start <id> --force               Re-claim task already in progress

@@ -70,33 +70,39 @@ export async function boardCommand(
   );
 }
 
-function parsePatch(text: string | undefined): Record<string, unknown> {
+/** A JSON object flag value; `flag` names it in errors. */
+export function parsePatch(
+  text: string | undefined,
+  flag = "--patch",
+  usage = USAGE,
+): Record<string, unknown> {
   if (text === undefined) {
-    throw new ValidationError("--patch <json> is required", USAGE);
+    throw new ValidationError(`${flag} <json> is required`, usage);
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (err) {
     throw new ValidationError(
-      `--patch is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
-      USAGE,
+      `${flag} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+      usage,
     );
   }
   if (!isPlainObject(value)) {
-    throw new ValidationError("--patch must be a JSON object", USAGE);
+    throw new ValidationError(`${flag} must be a JSON object`, usage);
   }
   return value;
 }
 
-function parseVersion(text: string | undefined): number {
+/** A --if-version flag value: a whole number >= 0. */
+export function parseVersion(text: string | undefined, usage = USAGE): number {
   if (text === undefined) {
-    throw new ValidationError("--if-version <n> is required", USAGE);
+    throw new ValidationError("--if-version <n> is required", usage);
   }
   if (!/^\d+$/.test(text)) {
     throw new ValidationError(
       `Invalid --if-version "${text}": expected a whole number >= 0`,
-      USAGE,
+      usage,
     );
   }
   return Number(text);

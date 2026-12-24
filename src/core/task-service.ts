@@ -114,6 +114,18 @@ export interface BoardSetInput {
   result?: string;
 }
 
+/** Options for update(): a compare-and-set edit (`dex edit --if-version`). */
+export interface UpdateOptions {
+  /**
+   * Write only if the task is at this version (absent = 0), checked by
+   * storage under its lock. The whole edit, including blocker and parent
+   * links on other tasks and the board patch, is one write. Never syncs.
+   */
+  ifVersion?: number;
+  /** Merged into metadata.board as by boardSet; needs ifVersion */
+  boardPatch?: BoardPatch;
+}
+
 export interface ArchiveResult {
   /** Archived tasks (in compacted format) */
   archivedTasks: ArchivedTask[];
@@ -390,8 +402,35 @@ export class TaskService {
     return updatedTask ?? task;
   }
 
-  async update(input: UpdateTaskInput): Promise<Task> {
+  async update(
+    input: UpdateTaskInput,
+    options: UpdateOptions = {},
+  ): Promise<Task> {
+    const { ifVersion, boardPatch } = options;
+    if (boardPatch !== undefined && ifVersion === undefined) {
+      throw new ValidationError(
+        "A board patch needs a version to check",
+        "Pass --if-version <n> with --board-patch",
+      );
+    }
+    if (boardPatch !== undefined && !isPlainObject(boardPatch)) {
+      throw new ValidationError(
+        "The board patch must be a JSON object",
+        'Example: --board-patch \'{"column":"doing"}\'',
+      );
+    }
+    if (
+      ifVersion !== undefined &&
+      (!Number.isInteger(ifVersion) || ifVersion < 0)
+    ) {
+      throw new ValidationError(
+        `Invalid version ${ifVersion}: expected a whole number >= 0`,
+      );
+    }
     if (input.delete) {
+      if (ifVersion !== undefined) {
+        throw new ValidationError("A delete can't be a compare-and-set edit");
+      }
       return await this.delete(input.id, { force: input.force });
     }
 
@@ -403,6 +442,10 @@ export class TaskService {
     }
 
     const task = store.tasks[index];
+    // Fail fast on what was read; storage checks again under its lock
+    if (ifVersion !== undefined && (task.version ?? 0) !== ifVersion) {
+      throw new VersionMismatchError(input.id, ifVersion, task.version ?? 0);
+    }
     const oldParentId = task.parent_id;
     const now = new Date().toISOString();
 
@@ -543,8 +586,24 @@ export class TaskService {
       }
     }
 
+    if (boardPatch !== undefined) {
+      task.metadata = {
+        ...task.metadata,
+        board: applyBoardPatch(task.metadata?.board, boardPatch),
+      };
+    }
+
     task.updated_at = now;
     store.tasks[index] = task;
+
+    if (ifVersion !== undefined) {
+      // A board edit, like boardSet: one compare-and-set, never synced
+      await this.storage.writeAsync(store, {
+        expectVersion: { id: input.id, version: ifVersion },
+      });
+      return store.tasks.find((t) => t.id === input.id) ?? task;
+    }
+
     await this.storage.writeAsync(store);
 
     // Sync to GitHub if enabled

@@ -12,6 +12,10 @@ import {
 import { formatTask } from "./formatting.js";
 import { getCommitInfo, verifyCommitExists } from "./git.js";
 import { withoutBoard } from "../core/board.js";
+import { parsePatch, parseVersion } from "./board.js";
+
+const USAGE =
+  'Usage: dex edit <task-id> [-n "new name"] [--if-version <n> [--board-patch <json>]]';
 
 export async function editCommand(
   args: string[],
@@ -29,6 +33,8 @@ export async function editCommand(
       commit: { short: "c", hasValue: true },
       "local-only": { hasValue: false },
       "public-summary": { hasValue: true },
+      "if-version": { hasValue: true },
+      "board-patch": { hasValue: true },
       json: { hasValue: false },
       help: { short: "h", hasValue: false },
     },
@@ -54,12 +60,19 @@ ${colors.bold}OPTIONS:${colors.reset}
   -c, --commit <sha>         Link a git commit to the task
   --local-only               Mark the task local-only (only dex publish undoes it)
   --public-summary <text>    Text safe to share; the only body sent to GitHub
+  --if-version <n>           Compare-and-set: write only if the task is at
+                             version <n>, checked under the storage lock. The
+                             whole edit is one write and is never synced.
+                             Exit 3 on a version mismatch, as for board set
+  --board-patch <json>       With --if-version: merged into metadata.board one
+                             level deep, as dex board set --patch does
   --json                     Print the updated task (with id and version) as
                              JSON; errors also go to stdout as a JSON object
   -h, --help                 Show this help message
 
 ${colors.bold}NOTES:${colors.reset}
-  metadata.board (board cards) is written only by dex board set.
+  metadata.board (board cards) is written only by dex board set and by
+  dex edit --if-version --board-patch.
 
 ${colors.bold}EXAMPLE:${colors.reset}
   dex edit abc123 -n "Updated name"
@@ -69,6 +82,8 @@ ${colors.bold}EXAMPLE:${colors.reset}
   dex edit abc123 --remove-blocker def456
   dex edit abc123 --commit a1b2c3d
   dex edit abc123 --public-summary "Fixes login errors for SSO users"
+  dex edit abc123 --if-version 4 -n "New name" --add-blocker def456 \\
+    --board-patch '{"points":3}' --json
 `);
     return;
   }
@@ -109,6 +124,35 @@ ${colors.bold}EXAMPLE:${colors.reset}
     : undefined;
 
   const commitSha = getStringFlag(flags, "commit");
+
+  let ifVersion: number | undefined;
+  let boardPatch: Record<string, unknown> | undefined;
+  try {
+    // Not getStringFlag: an empty value must be an error, not absent
+    const versionFlag = flags["if-version"];
+    const patchFlag = flags["board-patch"];
+    if (versionFlag !== undefined) {
+      ifVersion = parseVersion(
+        typeof versionFlag === "string" ? versionFlag : "",
+        USAGE,
+      );
+    }
+    if (patchFlag !== undefined) {
+      if (ifVersion === undefined) {
+        throw new ValidationError(
+          "--board-patch needs --if-version <n>",
+          USAGE,
+        );
+      }
+      boardPatch = parsePatch(
+        typeof patchFlag === "string" ? patchFlag : undefined,
+        "--board-patch",
+        USAGE,
+      );
+    }
+  } catch (err) {
+    failCli(err, json);
+  }
 
   // Verify commit exists if provided
   if (commitSha && !verifyCommitExists(commitSha)) {
@@ -161,22 +205,24 @@ ${colors.bold}EXAMPLE:${colors.reset}
       };
     }
 
-    task = await service.update({
-      id,
-      name: getStringFlag(flags, "name"),
-      description: getStringFlag(flags, "description"),
-      parent_id: getStringFlag(flags, "parent"),
-      priority: parseIntFlag(flags, "priority"),
-      add_blocked_by: addBlockedBy,
-      remove_blocked_by: removeBlockedBy,
-      metadata,
-      local_only: getBooleanFlag(flags, "local-only") || undefined,
-      public_summary: getStringFlag(flags, "public-summary"),
-    });
+    task = await service.update(
+      {
+        id,
+        name: getStringFlag(flags, "name"),
+        description: getStringFlag(flags, "description"),
+        parent_id: getStringFlag(flags, "parent"),
+        priority: parseIntFlag(flags, "priority"),
+        add_blocked_by: addBlockedBy,
+        remove_blocked_by: removeBlockedBy,
+        metadata,
+        local_only: getBooleanFlag(flags, "local-only") || undefined,
+        public_summary: getStringFlag(flags, "public-summary"),
+      },
+      { ifVersion, boardPatch },
+    );
   } catch (err) {
-    if (json) failCli(err, true);
-    console.error(formatCliError(err));
-    process.exit(1);
+    // Exit 3 on a version mismatch, 1 otherwise
+    failCli(err, json);
   }
 
   if (json) {

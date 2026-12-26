@@ -3,6 +3,7 @@ import { createService, failCli, formatCliError } from "./utils.js";
 import { NotFoundError, ValidationError } from "../errors.js";
 import type { Task } from "../types.js";
 import { colors } from "./colors.js";
+import type { ParsedArgs } from "./args.js";
 import {
   getBooleanFlag,
   getStringFlag,
@@ -17,6 +18,29 @@ import { parsePatch, parseVersion } from "./board.js";
 const USAGE =
   'Usage: dex edit <task-id> [-n "new name"] [--if-version <n> [--board-patch <json>]]';
 
+/** The new parent: an id, null to clear it (--no-parent), undefined to keep it. */
+function parseParentFlags(
+  flags: ParsedArgs["flags"],
+): string | null | undefined {
+  const clear = getBooleanFlag(flags, "no-parent");
+  if (flags.parent === undefined) return clear ? null : undefined;
+  if (clear) {
+    throw new ValidationError(
+      "--parent and --no-parent can't be used together",
+      USAGE,
+    );
+  }
+  const parent = getStringFlag(flags, "parent");
+  if (parent === undefined) {
+    // Not taken as "clear it": a forgotten value would detach the task
+    throw new ValidationError(
+      "--parent needs a task ID; use --no-parent to clear the parent",
+      USAGE,
+    );
+  }
+  return parent;
+}
+
 export async function editCommand(
   args: string[],
   options: CliOptions,
@@ -28,6 +52,7 @@ export async function editCommand(
       description: { short: "d", hasValue: true },
       priority: { short: "p", hasValue: true },
       parent: { hasValue: true },
+      "no-parent": { hasValue: false },
       "add-blocker": { hasValue: true },
       "remove-blocker": { hasValue: true },
       commit: { short: "c", hasValue: true },
@@ -55,6 +80,8 @@ ${colors.bold}OPTIONS:${colors.reset}
   -d, --description <text>   New task description/details
   -p, --priority <n>         New priority level
   --parent <id>              New parent task ID
+  --no-parent                Remove the task from its parent. A task that was
+                             local-only through its parent stays local-only
   --add-blocker <ids>        Comma-separated task IDs to add as blockers
   --remove-blocker <ids>     Comma-separated task IDs to remove as blockers
   -c, --commit <sha>         Link a git commit to the task
@@ -80,6 +107,7 @@ ${colors.bold}EXAMPLE:${colors.reset}
   dex edit abc123 --description "More details about the task"
   dex edit abc123 --add-blocker def456
   dex edit abc123 --remove-blocker def456
+  dex edit abc123 --no-parent
   dex edit abc123 --commit a1b2c3d
   dex edit abc123 --public-summary "Fixes login errors for SSO users"
   dex edit abc123 --if-version 4 -n "New name" --add-blocker def456 \\
@@ -125,9 +153,11 @@ ${colors.bold}EXAMPLE:${colors.reset}
 
   const commitSha = getStringFlag(flags, "commit");
 
+  let parentId: string | null | undefined;
   let ifVersion: number | undefined;
   let boardPatch: Record<string, unknown> | undefined;
   try {
+    parentId = parseParentFlags(flags);
     // Not getStringFlag: an empty value must be an error, not absent
     const versionFlag = flags["if-version"];
     const patchFlag = flags["board-patch"];
@@ -210,7 +240,7 @@ ${colors.bold}EXAMPLE:${colors.reset}
         id,
         name: getStringFlag(flags, "name"),
         description: getStringFlag(flags, "description"),
-        parent_id: getStringFlag(flags, "parent"),
+        parent_id: parentId,
         priority: parseIntFlag(flags, "priority"),
         add_blocked_by: addBlockedBy,
         remove_blocked_by: removeBlockedBy,

@@ -577,6 +577,74 @@ describe("TaskService board cards", () => {
       expect(raw(c.id).version).toBe(2);
     });
 
+    it("clears the parent with the rest of the edit, and bumps both tasks once", async () => {
+      const parent = await service.create({ name: "Milestone" });
+      const c = await card();
+      await service.update(
+        { id: c.id, parent_id: parent.id },
+        { ifVersion: 2 },
+      );
+      const before = raw(parent.id).version!;
+      expect(raw(parent.id).children).toEqual([c.id]);
+
+      await service.update(
+        { id: c.id, name: "Loose", parent_id: null },
+        { ifVersion: 3, boardPatch: { points: 2 } },
+      );
+
+      expect(raw(c.id)).toMatchObject({
+        name: "Loose",
+        parent_id: null,
+        version: 4,
+      });
+      expect(raw(c.id).metadata?.board).toEqual({ column: "todo", points: 2 });
+      expect(raw(parent.id)).toMatchObject({
+        children: [],
+        version: before + 1,
+      });
+    });
+
+    it("a stale version leaves the parent link as it was, on both tasks", async () => {
+      const parent = await service.create({ name: "Milestone" });
+      const c = await card();
+      await service.update(
+        { id: c.id, parent_id: parent.id },
+        { ifVersion: 2 },
+      );
+      await expect(
+        service.update({ id: c.id, parent_id: null }, { ifVersion: 2 }),
+      ).rejects.toBeInstanceOf(VersionMismatchError);
+      expect(raw(c.id)).toMatchObject({ parent_id: parent.id, version: 3 });
+      expect(raw(parent.id).children).toEqual([c.id]);
+    });
+
+    it("clearing a parent keeps a sibling another process added meanwhile", async () => {
+      const parent = await service.create({ name: "Milestone" });
+      const c = await card();
+      await service.update(
+        { id: c.id, parent_id: parent.id },
+        { ifVersion: 2 },
+      );
+      const otherStorage = new JsonlStorage({ path: tempDir });
+      const other = new TaskService({
+        storage: otherStorage,
+        syncRegistry: null,
+      });
+      // The sibling lands after this process read the store
+      const read = storage.readAsync.bind(storage);
+      let sibling: Task | undefined;
+      vi.spyOn(storage, "readAsync").mockImplementationOnce(async () => {
+        const store = await read();
+        sibling = await other.create({ name: "Sibling", parent_id: parent.id });
+        return store;
+      });
+
+      await service.update({ id: c.id, parent_id: null }, { ifVersion: 3 });
+
+      expect(raw(c.id).parent_id).toBeNull();
+      expect(raw(parent.id).children).toEqual([sibling!.id]);
+    });
+
     it("never syncs, like board set", async () => {
       const registry = new SyncRegistry();
       registry.register(

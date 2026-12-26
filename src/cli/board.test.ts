@@ -344,6 +344,33 @@ describe("board cards (CLI)", () => {
       expect(raw(id)!.metadata?.board).toEqual({ column: "doing", points: 2 });
     });
 
+    it("--no-parent takes a card off its parent", async () => {
+      const parent = await create("Milestone");
+      const id = await card();
+      await run(["edit", id, "--if-version", "2", "--parent", parent]);
+      clear();
+      await run(["edit", id, "--if-version", "3", "--no-parent", "--json"]);
+      expect(json<Task>()).toMatchObject({ id, parent_id: null, version: 4 });
+      expect(raw(id)!.parent_id).toBeNull();
+      expect(raw(parent)!.children).toEqual([]);
+    });
+
+    it("refuses an empty --parent, and --parent with --no-parent", async () => {
+      const parent = await create("Milestone");
+      const id = await card();
+      await run(["edit", id, "--if-version", "2", "--parent", parent]);
+      for (const args of [
+        ["--json", "--parent", ""],
+        ["--json", "--parent"],
+        ["--json", "--parent", parent, "--no-parent"],
+      ]) {
+        clear();
+        await expectExit(run(["edit", id, "--if-version", "3", ...args]));
+        expect(String(json().error)).toContain("--no-parent");
+      }
+      expect(raw(id)!).toMatchObject({ parent_id: parent, version: 3 });
+    });
+
     it("a stale version exits 3 with the version error JSON and writes nothing", async () => {
       const id = await card();
       await expectExit(

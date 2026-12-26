@@ -163,6 +163,8 @@ dex complete abc123 --result "Planning complete, no code changes" --no-commit`}
       <li><code>-d, --description</code> — Updated description</li>
       <li><code>--add-blocker &lt;id&gt;</code> — Add blocking dependency</li>
       <li><code>--remove-blocker &lt;id&gt;</code> — Remove blocking dependency</li>
+      <li><code>--parent &lt;id&gt;</code> — Move under another task</li>
+      <li><code>--no-parent</code> — Remove from its parent. A task that was local-only through its parent stays local-only</li>
       <li><code>--if-version &lt;n&gt;</code> — Compare-and-set: the whole edit is one write, made only if the task is at version n (exit 3 otherwise); never synced</li>
       <li><code>--board-patch &lt;json&gt;</code> — With <code>--if-version</code>: merge into <code>metadata.board</code>, as <code>dex board set --patch</code> does</li>
     </ul>
@@ -171,6 +173,7 @@ dex complete abc123 --result "Planning complete, no code changes" --no-commit`}
         code={`dex edit abc123 -n "Updated name"
 dex edit abc123 --add-blocker xyz789
 dex edit abc123 --remove-blocker xyz789
+dex edit abc123 --no-parent
 dex edit abc123 --if-version 4 -n "Renamed" --board-patch '{"points":3}'`}
         lang="bash"
         theme="vitesse-black"

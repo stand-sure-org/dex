@@ -210,6 +210,39 @@ describe("no HTTP for local_only tasks", () => {
     expect(trap.calls).toEqual([]);
   });
 
+  it("a child private only through its parent, when it leaves that parent", async () => {
+    const trap = trapHttp();
+    const secret = await s.create({ name: "secret", local_only: true });
+    const a = await s.create({ name: "a", parent_id: secret.id });
+    const b = await s.create({ name: "b", parent_id: secret.id });
+    const leaf = await s.create({ name: "leaf", parent_id: a.id });
+    expect(a.local_only).toBeFalsy();
+
+    // Off the parent, or under a public one: neither publishes the task
+    const loose = await s.update({ id: a.id, parent_id: null });
+    expect(loose).toMatchObject({ parent_id: null, local_only: true });
+    await s.update({ id: leaf.id, name: "renamed leaf" });
+    const open = await new TaskService({
+      storage: new JsonlStorage(dir),
+      syncRegistry: null,
+    }).create({ name: "public" });
+    const moved = await s.update({ id: b.id, parent_id: open.id });
+    expect(moved).toMatchObject({ parent_id: open.id, local_only: true });
+
+    expect(trap.calls).toEqual([]);
+  });
+
+  it("a public child that leaves a public parent stays public", async () => {
+    const quiet = new TaskService({
+      storage: new JsonlStorage(dir),
+      syncRegistry: null,
+    });
+    const parent = await quiet.create({ name: "parent" });
+    const child = await quiet.create({ name: "child", parent_id: parent.id });
+    const loose = await quiet.update({ id: child.id, parent_id: null });
+    expect(loose.local_only).toBeFalsy();
+  });
+
   it("closing remote items on delete", async () => {
     const t = await s.create({
       name: "was synced once",

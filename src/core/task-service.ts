@@ -516,7 +516,13 @@ export class TaskService {
           );
         }
       }
+      const wasLocalOnly = isLocalOnly(task, store.tasks);
       task.parent_id = input.parent_id;
+      // A task kept local only by its old parent stays local when it moves:
+      // only `dex publish` makes a task public
+      if (wasLocalOnly && !isLocalOnly(task, store.tasks)) {
+        task.local_only = true;
+      }
 
       // Sync parent-child relationship if parent changed
       if (oldParentId !== input.parent_id) {

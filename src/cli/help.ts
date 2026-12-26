@@ -31,6 +31,8 @@ ${colors.bold}COMMANDS:${colors.reset}
   show <id> --full                 View full description and result
   show <id> --json                 Output as JSON (for scripts)
   edit <id> [-n "..."]             Edit task
+  edit <id> --parent <id>          Move task under another task
+  edit <id> --no-parent            Remove task from its parent
   edit <id> --commit <sha>         Link commit to completed task
   edit <id> --public-summary "..." Set the text safe to publish
   edit <id> --local-only           Stop syncing task (sticky)
